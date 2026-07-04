@@ -1,0 +1,25 @@
+CONTRAT DE PRESTATION DE SERVICES
+
+Entre les soussignés :
+La société Metrics & Decisions, SAS au capital de 50 000 €, immatriculée au RCS de Lyon sous le numéro 512 345 678, dont le siège social est situé 45 avenue de la République, 69003 Lyon, représentée par M. Bernard Lefèvre en qualité de Directeur Général, ci-après dénommée « le Client »,
+
+Et la société DataConseil SARL, immatriculée au RCS de Paris sous le numéro 798 654 321, ci-après dénommée « le Prestataire »,
+
+Il a été convenu ce qui suit :
+
+Article 1 — Objet
+Le Prestataire s'engage à fournir au Client une mission d'accompagnement à la mise en conformité RGPD de ses traitements de données.
+
+Article 2 — Durée
+Le présent contrat est conclu pour une durée de douze (12) mois à compter du 1er avril 2026, renouvelable par tacite reconduction.
+
+Article 3 — Prix
+La rémunération du Prestataire est fixée à 2 400 € HT par mois, payable à 30 jours fin de mois.
+
+Article 4 — Confidentialité
+Chaque partie s'engage à conserver strictement confidentielles les informations de l'autre partie.
+
+Article 5 — Résiliation
+Chaque partie peut résilier le contrat avec un préavis de deux (2) mois par lettre recommandée avec accusé de réception.
+
+Fait à Lyon, le 20/03/2026, en deux exemplaires originaux.

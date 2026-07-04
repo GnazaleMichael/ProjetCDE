@@ -1,0 +1,20 @@
+AVOIR N° AV-2026-0034
+(annule partiellement la facture F-2026-0201)
+
+Fournisseur : Bureautique Plus SAS
+ZI des Chênes, 59000 Lille
+
+Client : Metrics & Decisions
+
+Date : 19/02/2026
+
+Motif : retour de 2 fauteuils de bureau ergonomiques (référence FB-450, défaut de conformité constaté à la livraison).
+
+Désignation                        Qté    PU HT      Total HT
+Fauteuil ergonomique FB-450        -2     349,00 €   -698,00 €
+
+Total HT : -698,00 €
+TVA 20% : -139,60 €
+Total TTC : -837,60 €
+
+Cet avoir sera déduit de votre prochaine échéance ou remboursé sur demande.

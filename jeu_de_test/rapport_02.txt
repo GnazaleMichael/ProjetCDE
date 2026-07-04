@@ -1,0 +1,24 @@
+RAPPORT D'AUDIT INTERNE — SÉCURITÉ DES POSTES DE TRAVAIL
+Référence : AUD-2026-04
+Auditeur : Cabinet SecuriTech (mandaté)
+Période d'audit : 10 au 14 février 2026
+
+Objectif
+Évaluer le niveau de sécurité des postes de travail et la conformité aux bonnes pratiques ANSSI.
+
+Méthodologie
+Échantillon de 25 postes analysés, entretiens avec 8 collaborateurs, revue de la politique de mots de passe et des mises à jour.
+
+Constats
+1. 22 postes sur 25 disposent d'un chiffrement de disque actif (BitLocker). 3 postes anciens non conformes.
+2. La politique de mots de passe impose 12 caractères minimum : conforme.
+3. 6 postes présentent des logiciels obsolètes non mis à jour depuis plus de 6 mois.
+4. Absence de verrouillage automatique de session sur 4 postes.
+
+Recommandations
+- R1 (priorité haute) : remplacer ou chiffrer les 3 postes non conformes avant fin mai 2026.
+- R2 (priorité haute) : déployer une politique de mise à jour centralisée.
+- R3 (priorité moyenne) : imposer le verrouillage automatique à 5 minutes.
+
+Conclusion
+Niveau de maturité global : satisfaisant (3,1/5). Un plan d'action est attendu sous 30 jours.

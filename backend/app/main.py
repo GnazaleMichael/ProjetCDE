@@ -1,6 +1,7 @@
 import asyncio
 import csv
 import io
+import mimetypes
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -9,10 +10,10 @@ from pathlib import Path
 import requests
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.auth import creer_token_acces, verifier_mot_de_passe, hash_password, get_current_employe, get_current_admin
@@ -23,15 +24,38 @@ from app.services import charger_categories_actives, classifier
 
 INTERVALLE_REPRISE_SECONDES = 60
 
+# Un seul « travailleur » de classification à la fois : sans ce verrou, la tâche
+# de lot et la boucle de reprise peuvent classer le même document en double
+verrou_classification = asyncio.Lock()
+
+
+MIN_CARACTERES_POUR_CLASSIFIER = 20
+
 
 def _classifier_et_enregistrer(document: Document, db: Session) -> Classification:
     """Classe un document via l'IA et enregistre le résultat. Lève une exception si l'IA échoue."""
-    categories = charger_categories_actives()
-    resultat_ia = classifier(document.texte_extrait or "", categories)
+    texte = (document.texte_extrait or "").strip()
+
+    # Trop peu de texte (image sans texte, fichier vide, OCR raté) : on ne demande
+    # pas à l'IA de classer du vide — elle inventerait une réponse avec aplomb.
+    # Repli explicite sur « Autre » avec un score nul, corrigeable manuellement.
+    if len(texte) < MIN_CARACTERES_POUR_CLASSIFIER:
+        resultat_ia = {
+            "categorie": "Autre",
+            "score": 0.0,
+            "resume": "Aucun texte exploitable n'a pu être extrait de ce document "
+                      "(fichier vide ou image sans texte lisible) : classement par défaut.",
+        }
+        print(f"Classification : texte insuffisant pour {document.nom_fichier}, repli sur Autre.")
+    else:
+        categories = charger_categories_actives()
+        resultat_ia = classifier(texte, categories)
 
     categorie = db.query(Categorie).filter(Categorie.nom == resultat_ia["categorie"]).first()
     if categorie is None:
         categorie = db.query(Categorie).filter(Categorie.nom == "Autre").first()
+    if categorie is None:  # « Autre » supprimée ou renommée : dernier filet de sécurité
+        categorie = db.query(Categorie).filter(Categorie.active == True).first()
 
     document.resume = resultat_ia["resume"]
     classification = Classification(
@@ -54,15 +78,19 @@ async def reclassifier_documents_en_attente():
         try:
             en_attente = db.query(Document).filter(~Document.classifications.any()).all()
             for document in en_attente:
-                try:
-                    # to_thread : l'appel IA (bloquant, jusqu'à 120s) part dans un thread
-                    # séparé pour ne pas geler les requêtes HTTP pendant ce temps
-                    await asyncio.to_thread(_classifier_et_enregistrer, document, db)
-                    print(f"File d'attente : document {document.nom_fichier} classé.")
-                except Exception as exc:
-                    db.rollback()
-                    print(f"File d'attente : échec pour {document.nom_fichier} ({exc!r}), nouvel essai au prochain cycle.")
-                    break  # IA toujours indisponible : on réessaiera au prochain cycle
+                async with verrou_classification:
+                    db.refresh(document)
+                    if document.classifications:
+                        continue  # déjà classé par une autre tâche pendant l'attente du verrou
+                    try:
+                        # to_thread : l'appel IA (bloquant, jusqu'à 120s) part dans un thread
+                        # séparé pour ne pas geler les requêtes HTTP pendant ce temps
+                        await asyncio.to_thread(_classifier_et_enregistrer, document, db)
+                        print(f"File d'attente : document {document.nom_fichier} classé.")
+                    except Exception as exc:
+                        db.rollback()
+                        print(f"File d'attente : échec pour {document.nom_fichier} ({exc!r}), nouvel essai au prochain cycle.")
+                        break  # IA toujours indisponible : on réessaiera au prochain cycle
         finally:
             db.close()
 
@@ -83,7 +111,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-EXTENSIONS_AUTORISEES = {".txt", ".pdf", ".docx", ".png", ".jpg", ".jpeg"}
+EXTENSIONS_AUTORISEES = {".txt", ".pdf", ".docx", ".csv", ".xlsx", ".png", ".jpg", ".jpeg"}
 TAILLE_MAX_OCTETS = 10 * 1024 * 1024  # 10 Mo
 MAX_FICHIERS_PAR_DEPOT = 20
 
@@ -113,7 +141,17 @@ def _serialiser_categorie(categorie: Categorie) -> dict:
 @app.get("/categories/toutes")
 def lister_toutes_categories(admin: Employe = Depends(get_current_admin), db: Session = Depends(get_db)):
     categories = db.query(Categorie).order_by(Categorie.nom).all()
-    return [_serialiser_categorie(c) for c in categories]
+    # Nombre de documents actuellement rattachés à chaque catégorie (classification courante)
+    volumes = dict(
+        db.query(Classification.categorie_id, func.count())
+        .filter(Classification.est_actuelle == True)
+        .group_by(Classification.categorie_id)
+        .all()
+    )
+    return [
+        {**_serialiser_categorie(c), "nb_documents": volumes.get(c.id_categorie, 0)}
+        for c in categories
+    ]
 
 
 class CreationCategorie(BaseModel):
@@ -193,7 +231,13 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     db.commit()
 
     token = creer_token_acces(employe)
-    return {"access_token": token, "token_type": "bearer", "role": employe.role}
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": employe.role,
+        "prenom": employe.prenom,
+        "nom": employe.nom,
+    }
 
 
 async def _classer_lot_en_arriere_plan(ids_documents: list[uuid.UUID]):
@@ -201,16 +245,19 @@ async def _classer_lot_en_arriere_plan(ids_documents: list[uuid.UUID]):
     db = SessionLocal()
     try:
         for id_doc in ids_documents:
-            document = db.get(Document, id_doc)
-            if document is None or document.classifications:
-                continue  # supprimé ou déjà classé entre-temps
-            try:
-                await asyncio.to_thread(_classifier_et_enregistrer, document, db)
-                print(f"Lot : document {document.nom_fichier} classé.")
-            except Exception as exc:
-                db.rollback()
-                print(f"Lot : échec pour {document.nom_fichier} ({exc!r}), la file d'attente reprendra.")
-                break  # la boucle périodique de reprise s'en chargera
+            async with verrou_classification:
+                document = db.get(Document, id_doc)
+                if document is not None:
+                    db.refresh(document)
+                if document is None or document.classifications:
+                    continue  # supprimé ou déjà classé entre-temps
+                try:
+                    await asyncio.to_thread(_classifier_et_enregistrer, document, db)
+                    print(f"Lot : document {document.nom_fichier} classé.")
+                except Exception as exc:
+                    db.rollback()
+                    print(f"Lot : échec pour {document.nom_fichier} ({exc!r}), la file d'attente reprendra.")
+                    break  # la boucle périodique de reprise s'en chargera
     finally:
         db.close()
 
@@ -298,7 +345,8 @@ async def deposer_documents(
     if len(fichiers) == 1 and len(ids_a_classer) == 1:
         document = db.get(Document, ids_a_classer[0])
         try:
-            classification = await asyncio.to_thread(_classifier_et_enregistrer, document, db)
+            async with verrou_classification:
+                classification = await asyncio.to_thread(_classifier_et_enregistrer, document, db)
             resultats[-1] = {
                 "id_doc": str(document.id_doc),
                 "nom_fichier": document.nom_fichier,
@@ -348,6 +396,7 @@ def _recuperer_document_de_l_employe(id_doc: uuid.UUID, employe: Employe, db: Se
 @app.get("/documents")
 def lister_documents(
     recherche: str | None = None,
+    categorie: str | None = None,
     employe: Employe = Depends(get_current_employe),
     db: Session = Depends(get_db),
 ):
@@ -358,7 +407,39 @@ def lister_documents(
             or_(Document.nom_fichier.ilike(motif), Document.texte_extrait.ilike(motif))
         )
     documents = requete.order_by(Document.date_depot.desc()).all()
-    return [_serialiser_document(doc) for doc in documents]
+    resultats = [_serialiser_document(doc) for doc in documents]
+    if categorie:
+        resultats = [d for d in resultats if d["categorie"] == categorie]
+    return resultats
+
+
+@app.get("/documents/{id_doc}")
+def detail_document(
+    id_doc: uuid.UUID,
+    employe: Employe = Depends(get_current_employe),
+    db: Session = Depends(get_db),
+):
+    document = _recuperer_document_de_l_employe(id_doc, employe, db)
+    return {
+        **_serialiser_document(document),
+        "format": document.format,
+        "taille": document.taille,
+        "texte_extrait": document.texte_extrait,
+    }
+
+
+@app.get("/documents/{id_doc}/fichier")
+def recuperer_fichier(
+    id_doc: uuid.UUID,
+    employe: Employe = Depends(get_current_employe),
+    db: Session = Depends(get_db),
+):
+    document = _recuperer_document_de_l_employe(id_doc, employe, db)
+    chemin = Path(document.chemin_stockage)
+    if not chemin.exists():
+        raise HTTPException(status_code=404, detail="Fichier absent du stockage")
+    type_mime = mimetypes.guess_type(document.nom_fichier)[0] or "application/octet-stream"
+    return FileResponse(chemin, media_type=type_mime, filename=document.nom_fichier)
 
 
 class CorrectionClassification(BaseModel):
@@ -654,7 +735,10 @@ def exporter_metriques_csv(
     documents = _documents_periode(db, date_debut, date_fin)
 
     tampon = io.StringIO()
-    ecrivain = csv.writer(tampon)
+    # BOM UTF-8 : sans lui, Excel n'identifie pas l'encodage et abîme les accents
+    tampon.write("﻿")
+    # Point-virgule : le séparateur attendu par Excel en configuration française
+    ecrivain = csv.writer(tampon, delimiter=";")
     ecrivain.writerow(
         ["nom_fichier", "date_depot", "categorie", "score_confiance", "corrige_manuellement"]
     )

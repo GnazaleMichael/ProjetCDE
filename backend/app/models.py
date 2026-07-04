@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import String, Boolean, DateTime, ForeignKey, Numeric, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -17,7 +17,7 @@ class Employe(Base):
     telephone: Mapped[str] = mapped_column(String(30), nullable=True)
     mot_de_passe: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default="EMPLOYE")  # EMPLOYE | ADMINISTRATEUR
-    date_creation: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    date_creation: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     derniere_connexion: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     statut: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -35,7 +35,7 @@ class Document(Base):
     chemin_stockage: Mapped[str] = mapped_column(String(500))
     texte_extrait: Mapped[str] = mapped_column(Text, nullable=True)
     resume: Mapped[str] = mapped_column(Text, nullable=True)
-    date_depot: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    date_depot: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     proprietaire: Mapped["Employe"] = relationship(back_populates="documents")
     classifications: Mapped[list["Classification"]] = relationship(
@@ -62,7 +62,7 @@ class Classification(Base):
     resume: Mapped[str] = mapped_column(Text, nullable=True)
     corrige_manuellement: Mapped[bool] = mapped_column(Boolean, default=False)
     est_actuelle: Mapped[bool] = mapped_column(Boolean, default=True)
-    date_classification: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    date_classification: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     document: Mapped["Document"] = relationship(back_populates="classifications")
     categorie: Mapped["Categorie"] = relationship()

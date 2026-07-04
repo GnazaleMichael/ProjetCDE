@@ -1,0 +1,22 @@
+FACTURE N° F-2026-0312
+
+Émetteur : Solutions Numériques SARL
+12 rue des Entrepreneurs, 75015 Paris
+SIRET : 823 456 789 00012 — TVA : FR32823456789
+
+Client : Metrics & Decisions
+45 avenue de la République, 69003 Lyon
+
+Date d'émission : 12/03/2026
+Échéance : 11/04/2026 (30 jours)
+
+Désignation                              Qté    PU HT      Total HT
+Développement module reporting            15    650,00 €   9 750,00 €
+Maintenance corrective (mars 2026)         1    890,00 €     890,00 €
+
+Total HT : 10 640,00 €
+TVA 20% : 2 128,00 €
+Total TTC : 12 768,00 €
+
+Règlement par virement bancaire — IBAN : FR76 3000 4000 0500 0012 3456 789
+Pénalités de retard : 3 fois le taux d'intérêt légal.

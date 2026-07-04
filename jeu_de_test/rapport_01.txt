@@ -1,0 +1,22 @@
+RAPPORT TRIMESTRIEL D'ACTIVITÉ — T1 2026
+Service : Data & Analytics
+Rédacteur : Julien Moreau, responsable du pôle
+Date : 08/04/2026
+
+1. Synthèse
+Le premier trimestre 2026 affiche une progression de 14% du volume de projets traités par rapport au T4 2025. Trois missions majeures ont été livrées dans les délais.
+
+2. Indicateurs clés
+- Projets livrés : 11 (objectif : 10)
+- Taux de satisfaction client : 4,3/5
+- Taux d'occupation des consultants : 87%
+- Chiffre d'affaires du pôle : 412 000 € (+9% vs T1 2025)
+
+3. Faits marquants
+La mission de migration décisionnelle pour le client Nordis a nécessité un renfort ponctuel de deux consultants. Le retard initial de trois semaines a été résorbé.
+
+4. Difficultés rencontrées
+Le recrutement d'un profil data engineer senior reste infructueux depuis janvier. Deux candidatures sont en cours d'évaluation.
+
+5. Perspectives T2 2026
+Lancement du chantier interne d'automatisation du reporting client, montée en compétence de l'équipe sur les outils d'IA générative.

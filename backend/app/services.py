@@ -1,12 +1,16 @@
 import json
+import time
+
 import requests
 
-from app.config import OLLAMA_URL
+from app.config import OLLAMA_URL, OLLAMA_MODEL
 from app.database import SessionLocal
 from app.models import Categorie
 
-MODEL = "gemma3"
-MAX_CARACTERES_TEXTE = 8000  # au-delà, on approche la fenêtre de contexte du modèle
+MODEL = OLLAMA_MODEL
+# 4000 caractères suffisent à identifier la nature d'un document ; chaque caractère
+# supplémentaire allonge le temps de traitement du prompt (NFR Performance ≤ 10 s)
+MAX_CARACTERES_TEXTE = 4000
 CHAMPS_REPONSE_ATTENDUS = {"categorie", "score", "resume"}
 
 
@@ -43,8 +47,14 @@ def classifier(texte: str, categories: list[str]) -> dict:
         ],
         "format": "json",
         "stream": False,
+        "keep_alive": "30m",  # garde le modèle en mémoire : évite ~10 s de rechargement après une pause
     }
+    debut = time.perf_counter()
     response = requests.post(OLLAMA_URL, json=payload, timeout=120)
+    duree = time.perf_counter() - debut
+    # NFR Performance : la classification ne doit pas dépasser 10 s — log de chaque mesure
+    print(f"Classification IA : {duree:.1f}s ({len(texte_tronque)} caractères)")
+
     response.raise_for_status()
     contenu = response.json()["message"]["content"]
     resultat = json.loads(contenu)
