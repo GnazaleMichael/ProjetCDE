@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
 import Apercu from './Apercu'
+import Dialogue from './Dialogue'
+import { sauvegarderBlob } from '../telechargement'
 
 function classeScore(score) {
   if (score >= 0.85) return 'pill-actif'
@@ -29,6 +31,9 @@ export default function Historique({ token }) {
   const [recherche, setRecherche] = useState('')
   const [filtre, setFiltre] = useState('')  // '' = toutes les catégories
   const [apercu, setApercu] = useState(null)
+  const [aRenommer, setARenommer] = useState(null)   // document en cours de renommage
+  const [nomEdite, setNomEdite] = useState('')
+  const [aSupprimer, setASupprimer] = useState(null) // document en attente de confirmation
   const [erreur, setErreur] = useState(null)
   const couleurs = carteCouleurs(categories)
 
@@ -93,10 +98,18 @@ export default function Historique({ token }) {
     else setErreur('Échec de la correction')
   }
 
-  const renommer = async (idDoc, nomActuel) => {
-    const nouveauNom = window.prompt('Nouveau nom du fichier :', nomActuel)
-    if (!nouveauNom || nouveauNom === nomActuel) return
-    const reponse = await apiFetch(`${API_URL}/documents/${idDoc}`, {
+  const ouvrirRenommage = (doc) => {
+    setNomEdite(doc.nom_fichier)
+    setARenommer(doc)
+  }
+
+  const validerRenommage = async () => {
+    const nouveauNom = nomEdite.trim()
+    if (!nouveauNom || nouveauNom === aRenommer.nom_fichier) {
+      setARenommer(null)
+      return
+    }
+    const reponse = await apiFetch(`${API_URL}/documents/${aRenommer.id_doc}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -104,18 +117,38 @@ export default function Historique({ token }) {
       },
       body: JSON.stringify({ nom_fichier: nouveauNom }),
     })
-    if (reponse.ok) charger(recherche)
+    setARenommer(null)
+    if (reponse.ok) charger()
     else setErreur('Échec du renommage')
   }
 
-  const supprimer = async (idDoc) => {
-    if (!window.confirm('Supprimer ce document définitivement ?')) return
-    const reponse = await apiFetch(`${API_URL}/documents/${idDoc}`, {
+  const validerSuppression = async () => {
+    const reponse = await apiFetch(`${API_URL}/documents/${aSupprimer.id_doc}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     })
-    if (reponse.ok) charger(recherche)
+    setASupprimer(null)
+    if (reponse.ok) charger()
     else setErreur('Échec de la suppression')
+  }
+
+  const telechargerTout = async () => {
+    setErreur(null)
+    const url = new URL(`${API_URL}/documents/archive`)
+    if (recherche) url.searchParams.set('recherche', recherche)
+    if (filtre) url.searchParams.set('categorie', filtre)
+
+    const reponse = await apiFetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!reponse.ok) {
+      setErreur(reponse.status === 404
+        ? 'Aucun fichier à télécharger pour cette sélection.'
+        : "Échec du téléchargement de l'archive")
+      return
+    }
+    const blob = await reponse.blob()
+    await sauvegarderBlob(blob, filtre ? `documents_${filtre}.zip` : 'documents.zip')
   }
 
   return (
@@ -152,6 +185,15 @@ export default function Historique({ token }) {
           onChange={(e) => setRecherche(e.target.value)}
         />
         <button type="submit" className="btn btn-ghost">Rechercher</button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={telechargerTout}
+          disabled={documents.length === 0}
+          title={filtre ? `Télécharger tous les fichiers « ${filtre} »` : 'Télécharger tous les fichiers affichés'}
+        >
+          ⭳ Tout télécharger
+        </button>
       </form>
 
       {erreur && <div className="alerte alerte-erreur">{erreur}</div>}
@@ -214,14 +256,48 @@ export default function Historique({ token }) {
 
             <span className="doc-icones">
               <button type="button" className="btn-icone" title="Prévisualiser" onClick={() => setApercu(doc)}>👁</button>
-              <button type="button" className="btn-icone" title="Renommer" onClick={() => renommer(doc.id_doc, doc.nom_fichier)}>✎</button>
-              <button type="button" className="btn-icone danger" title="Supprimer" onClick={() => supprimer(doc.id_doc)}>🗑</button>
+              <button type="button" className="btn-icone" title="Renommer" onClick={() => ouvrirRenommage(doc)}>✎</button>
+              <button type="button" className="btn-icone danger" title="Supprimer" onClick={() => setASupprimer(doc)}>🗑</button>
             </span>
           </div>
         ))}
       </div>
 
       {apercu && <Apercu doc={apercu} token={token} onClose={() => setApercu(null)} />}
+
+      {aRenommer && (
+        <Dialogue
+          titre="Renommer le document"
+          texteValider="Renommer"
+          onFermer={() => setARenommer(null)}
+          onValider={validerRenommage}
+        >
+          <div className="champ">
+            <label>Nom du fichier</label>
+            <input
+              type="text"
+              value={nomEdite}
+              onChange={(e) => setNomEdite(e.target.value)}
+              autoFocus
+            />
+          </div>
+        </Dialogue>
+      )}
+
+      {aSupprimer && (
+        <Dialogue
+          titre="Supprimer le document"
+          texteValider="Supprimer définitivement"
+          danger
+          onFermer={() => setASupprimer(null)}
+          onValider={validerSuppression}
+        >
+          <p>
+            Le document <strong className="mono-petit">{aSupprimer.nom_fichier}</strong> et
+            tout son historique de classification seront supprimés. Cette action est irréversible.
+          </p>
+        </Dialogue>
+      )}
     </>
   )
 }

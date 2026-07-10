@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
+import { sauvegarderBlob } from '../telechargement'
 
 // Ce que le navigateur sait afficher nativement ; pour docx/xlsx,
 // on retombe sur le texte extrait par le backend
@@ -58,12 +59,7 @@ export default function Apercu({ doc, token, onClose }) {
       return
     }
     const blob = await reponse.blob()
-    const url = URL.createObjectURL(blob)
-    const lien = document.createElement('a')
-    lien.href = url
-    lien.download = doc.nom_fichier
-    lien.click()
-    URL.revokeObjectURL(url)
+    await sauvegarderBlob(blob, doc.nom_fichier)
   }
 
   const enChargement = !erreur && urlBlob === null && texte === null

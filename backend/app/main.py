@@ -3,6 +3,7 @@ import csv
 import io
 import mimetypes
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -121,7 +122,7 @@ STORAGE_DIR.mkdir(exist_ok=True)
 
 @app.get("/health")
 def health():
-    return {"status": "Michael va finir projet la pour bouger"}
+    return {"status": "C'est michael qui a developpé"}
 
 
 @app.get("/categories")
@@ -411,6 +412,57 @@ def lister_documents(
     if categorie:
         resultats = [d for d in resultats if d["categorie"] == categorie]
     return resultats
+
+
+# Déclarée AVANT /documents/{id_doc} : sinon « archive » serait interprété comme un UUID
+@app.get("/documents/archive")
+def telecharger_archive(
+    recherche: str | None = None,
+    categorie: str | None = None,
+    employe: Employe = Depends(get_current_employe),
+    db: Session = Depends(get_db),
+):
+    requete = db.query(Document).filter(Document.employe_id == employe.id_compte)
+    if recherche:
+        motif = f"%{recherche}%"
+        requete = requete.filter(
+            or_(Document.nom_fichier.ilike(motif), Document.texte_extrait.ilike(motif))
+        )
+    documents = requete.order_by(Document.date_depot.desc()).all()
+    if categorie:
+        documents = [
+            d for d in documents
+            if (c := _classification_actuelle(d)) and c.categorie.nom == categorie
+        ]
+
+    tampon = io.BytesIO()
+    nb_fichiers = 0
+    noms_utilises: set[str] = set()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as archive:
+        for document in documents:
+            chemin = Path(document.chemin_stockage)
+            if not chemin.exists():
+                continue
+            # Deux documents peuvent porter le même nom d'origine : on suffixe (2), (3)…
+            nom = document.nom_fichier
+            base, ext = Path(nom).stem, Path(nom).suffix
+            compteur = 2
+            while nom in noms_utilises:
+                nom = f"{base} ({compteur}){ext}"
+                compteur += 1
+            noms_utilises.add(nom)
+            archive.write(chemin, arcname=nom)
+            nb_fichiers += 1
+
+    if nb_fichiers == 0:
+        raise HTTPException(status_code=404, detail="Aucun fichier à télécharger pour cette sélection")
+
+    tampon.seek(0)
+    return StreamingResponse(
+        tampon,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="documents.zip"'},
+    )
 
 
 @app.get("/documents/{id_doc}")

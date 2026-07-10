@@ -596,7 +596,19 @@ table.donnees tr:last-child td { border-bottom: none; }
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.modal-entete .titre { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; }
 .modal-corps { flex: 1; overflow: auto; min-height: 200px; }
+
+/* Variante compacte : dialogues de confirmation et de saisie */
+.modal-petite { width: min(440px, 100%); }
+.dialogue-corps { padding: 18px 16px 16px; }
+.dialogue-corps p { color: var(--encre-2); font-size: 14px; }
+.dialogue-pied {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
 .modal-corps iframe {
   display: block;
   width: 100%;

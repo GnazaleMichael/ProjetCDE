@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
+import Dialogue from './Dialogue'
 
 export default function CategoriesAdmin({ token }) {
   const [categories, setCategories] = useState([])
   const [erreur, setErreur] = useState(null)
   const [nouvelleCategorie, setNouvelleCategorie] = useState({ nom: '', description: '' })
+  const [enEdition, setEnEdition] = useState(null)  // catégorie en cours de modification
+  const [brouillon, setBrouillon] = useState({ nom: '', description: '' })
   const couleurs = carteCouleurs(categories.map((c) => c.nom))
   const nbActives = categories.filter((c) => c.active).length
 
@@ -42,19 +45,22 @@ export default function CategoriesAdmin({ token }) {
     }
   }
 
-  const modifier = async (categorie) => {
-    const nouveauNom = window.prompt('Nom de la catégorie :', categorie.nom)
-    if (!nouveauNom) return
-    const nouvelleDescription = window.prompt('Description :', categorie.description || '')
+  const ouvrirEdition = (categorie) => {
+    setBrouillon({ nom: categorie.nom, description: categorie.description || '' })
+    setEnEdition(categorie)
+  }
 
-    const reponse = await apiFetch(`${API_URL}/categories/${categorie.id_categorie}`, {
+  const validerEdition = async () => {
+    if (!brouillon.nom.trim()) return
+    const reponse = await apiFetch(`${API_URL}/categories/${enEdition.id_categorie}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ nom: nouveauNom, description: nouvelleDescription }),
+      body: JSON.stringify({ nom: brouillon.nom.trim(), description: brouillon.description }),
     })
+    setEnEdition(null)
     if (reponse.ok) charger()
     else setErreur('Échec de la modification')
   }
@@ -134,7 +140,7 @@ export default function CategoriesAdmin({ token }) {
                   </td>
                   <td>
                     <div className="doc-icones">
-                      <button type="button" className="btn-icone" title="Modifier" onClick={() => modifier(cat)}>✎</button>
+                      <button type="button" className="btn-icone" title="Modifier" onClick={() => ouvrirEdition(cat)}>✎</button>
                       <button
                         type="button"
                         className={`btn btn-sm ${cat.active ? 'btn-danger' : 'btn-ok'}`}
@@ -150,6 +156,34 @@ export default function CategoriesAdmin({ token }) {
           </table>
         </div>
       </div>
+
+      {enEdition && (
+        <Dialogue
+          titre={`Modifier « ${enEdition.nom} »`}
+          texteValider="Enregistrer"
+          onFermer={() => setEnEdition(null)}
+          onValider={validerEdition}
+        >
+          <div className="champ">
+            <label>Nom</label>
+            <input
+              type="text"
+              value={brouillon.nom}
+              onChange={(e) => setBrouillon({ ...brouillon, nom: e.target.value })}
+              autoFocus
+              required
+            />
+          </div>
+          <div className="champ">
+            <label>Description</label>
+            <input
+              type="text"
+              value={brouillon.description}
+              onChange={(e) => setBrouillon({ ...brouillon, description: e.target.value })}
+            />
+          </div>
+        </Dialogue>
+      )}
     </>
   )
 }

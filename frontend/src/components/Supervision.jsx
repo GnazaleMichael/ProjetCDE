@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
+import { sauvegarderBlob } from '../telechargement'
 
 function classeMetrique(valeur) {
   if (valeur === null) return ''
@@ -41,12 +42,7 @@ export default function Supervision({ token }) {
       return
     }
     const blob = await reponse.blob()
-    const url = window.URL.createObjectURL(blob)
-    const lien = document.createElement('a')
-    lien.href = url
-    lien.download = 'rapport_metriques.csv'
-    lien.click()
-    window.URL.revokeObjectURL(url)
+    await sauvegarderBlob(blob, 'rapport_metriques.csv')
   }
 
   if (erreur) return <div className="alerte alerte-erreur">{erreur}</div>
