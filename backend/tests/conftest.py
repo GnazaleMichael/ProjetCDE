@@ -41,12 +41,18 @@ _creer_base_test_si_absente()
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import models  # noqa: E402, F401 — enregistre les modèles sur Base
+from app import main as main_module  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Categorie, Employe  # noqa: E402
+from app.models import Categorie, Employe, Entreprise  # noqa: E402
 
 MDP_TEST = "motdepasse-test"
+CODE_OTP_TEST = "000000"
+
+# En test, l'OTP est fixe et aucun e-mail réel n'est envoyé
+main_module.generer_code_otp = lambda: CODE_OTP_TEST
+main_module.envoyer_email = lambda *args, **kwargs: None
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -56,16 +62,22 @@ def base_de_test():
 
     session = SessionLocal()
     try:
+        entreprise = Entreprise(nom="Entreprise de test")
+        session.add(entreprise)
+        session.commit()
+        session.refresh(entreprise)
+        eid = entreprise.id_entreprise
+
         session.add_all([
             Employe(nom="Un", prenom="Employe", mail="employe1@test.com",
-                    mot_de_passe=hash_password(MDP_TEST), role="EMPLOYE"),
+                    mot_de_passe=hash_password(MDP_TEST), role="EMPLOYE", entreprise_id=eid),
             Employe(nom="Deux", prenom="Employe", mail="employe2@test.com",
-                    mot_de_passe=hash_password(MDP_TEST), role="EMPLOYE"),
+                    mot_de_passe=hash_password(MDP_TEST), role="EMPLOYE", entreprise_id=eid),
             Employe(nom="Admin", prenom="Test", mail="admin@test.com",
-                    mot_de_passe=hash_password(MDP_TEST), role="ADMINISTRATEUR"),
+                    mot_de_passe=hash_password(MDP_TEST), role="ADMINISTRATEUR", entreprise_id=eid),
         ])
         for nom in ["Facture", "Contrat", "Rapport", "Courrier", "Autre"]:
-            session.add(Categorie(nom=nom, description="catégorie de test"))
+            session.add(Categorie(nom=nom, description="catégorie de test", entreprise_id=eid))
         session.commit()
     finally:
         session.close()
@@ -77,10 +89,18 @@ def client():
     return TestClient(app)
 
 
+def token_apres_2fa(client: TestClient, mail: str, mot_de_passe: str = MDP_TEST) -> str:
+    """Effectue le login en deux temps (mot de passe puis OTP) et renvoie le jeton d'accès."""
+    r1 = client.post("/auth/login", data={"username": mail, "password": mot_de_passe})
+    assert r1.status_code == 200, r1.text
+    assert r1.json().get("otp_requis") is True
+    r2 = client.post("/auth/verifier-otp", json={"mail": mail, "code": CODE_OTP_TEST})
+    assert r2.status_code == 200, r2.text
+    return r2.json()["access_token"]
+
+
 def _connexion(client: TestClient, mail: str) -> dict:
-    reponse = client.post("/auth/login", data={"username": mail, "password": MDP_TEST})
-    assert reponse.status_code == 200, reponse.text
-    return {"Authorization": f"Bearer {reponse.json()['access_token']}"}
+    return {"Authorization": f"Bearer {token_apres_2fa(client, mail)}"}
 
 
 @pytest.fixture(scope="session")

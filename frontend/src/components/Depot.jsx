@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
+import Icon from './Icon'
 
 const EXTENSIONS = '.txt,.pdf,.docx,.csv,.xlsx,.png,.jpg,.jpeg'
 const MAX_FICHIERS = 20
@@ -17,6 +18,7 @@ export default function Depot({ token }) {
   const [erreur, setErreur] = useState(null)
   const [enCours, setEnCours] = useState(false)
   const [survol, setSurvol] = useState(false)
+  const [modeAuto, setModeAuto] = useState(false)
   const [couleurs, setCouleurs] = useState(new Map())
   const inputRef = useRef(null)
 
@@ -60,6 +62,7 @@ export default function Depot({ token }) {
     for (const f of fichiers) {
       formData.append('fichiers', f)
     }
+    formData.append('mode', modeAuto ? 'auto' : 'supervise')
 
     setEnCours(true)
     try {
@@ -85,7 +88,7 @@ export default function Depot({ token }) {
   return (
     <>
       <p className="sous-titre">
-        Formats acceptés : PDF, DOCX, TXT, CSV, XLSX, PNG, JPG précisions max {MAX_FICHIERS} fichiers, 10 Mo chacun
+        Formats acceptés : PDF, DOCX, TXT, CSV, XLSX, PNG, JPG. Jusqu'à {MAX_FICHIERS} fichiers, 10 Mo chacun
       </p>
 
       <form className="carte carte-nue" onSubmit={handleSubmit}>
@@ -96,7 +99,7 @@ export default function Depot({ token }) {
           onDragLeave={() => setSurvol(false)}
           onDrop={handleDrop}
         >
-          <div className="glyphe">⤒</div>
+          <div className="glyphe"><Icon name="deposer" size={40} /></div>
           <p className="gros">Glisser-déposer vos fichiers ici</p>
           <p className="petit">ou cliquez pour parcourir</p>
           <input
@@ -108,6 +111,18 @@ export default function Depot({ token }) {
             onChange={(e) => { ajouterFichiers(Array.from(e.target.files)); e.target.value = '' }}
           />
         </div>
+
+        <label className="mode-auto">
+          <input
+            type="checkbox"
+            checked={modeAuto}
+            onChange={(e) => setModeAuto(e.target.checked)}
+          />
+          <span>
+            <strong>Mode automatique</strong> : si aucune catégorie existante ne correspond,
+            l'IA crée une nouvelle catégorie au lieu de classer en « Autre ».
+          </span>
+        </label>
 
         {fichiers.length > 0 && (
           <>
@@ -148,8 +163,8 @@ export default function Depot({ token }) {
                     <span className="confiance">confiance {Math.round(res.score * 100)} %</span>
                   </>
                 )}
-                {res.statut === 'en_attente' && <span className="pill pill-attente">⏳ En attente</span>}
-                {res.statut === 'refuse' && <span className="pill pill-inactif">✕ Refusé</span>}
+                {res.statut === 'en_attente' && <span className="pill pill-attente"><Icon name="horloge" size={13} /> En attente</span>}
+                {res.statut === 'refuse' && <span className="pill pill-inactif"><Icon name="croix" size={13} /> Refusé</span>}
               </div>
               {res.statut === 'classe' && <p className="doc-resume">{res.resume}</p>}
               {res.statut === 'en_attente' && (

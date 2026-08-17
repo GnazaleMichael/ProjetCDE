@@ -5,11 +5,13 @@ import mimetypes
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from urllib.parse import quote
+
 import requests
-from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -17,9 +19,16 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.auth import creer_token_acces, verifier_mot_de_passe, hash_password, get_current_employe, get_current_admin
+from app.auth import (
+    creer_token_acces, verifier_mot_de_passe, hash_password,
+    get_current_employe, get_current_admin, get_current_superadmin,
+    generer_code_otp, generer_token_activation, hacher_secret, verifier_secret, est_expire,
+    OTP_VALIDITE_MINUTES, ACTIVATION_VALIDITE_HEURES,
+)
+from app.config import FRONTEND_URL, DEMANDE_DEST
 from app.database import get_db, SessionLocal
-from app.models import Document, Classification, Categorie, Employe
+from app.email import envoyer_email
+from app.models import Document, Classification, Categorie, Employe, Entreprise
 from app.extraction import extraire_texte, nettoyer_texte
 from app.services import charger_categories_actives, classifier
 
@@ -36,10 +45,16 @@ MIN_CARACTERES_POUR_CLASSIFIER = 20
 def _classifier_et_enregistrer(document: Document, db: Session) -> Classification:
     """Classe un document via l'IA et enregistre le résultat. Lève une exception si l'IA échoue."""
     texte = (document.texte_extrait or "").strip()
+    # Cloisonnement (EF-16d) : la classification n'utilise que les catégories de l'entreprise
+    # à laquelle appartient le propriétaire du document
+    entreprise_id = document.proprietaire.entreprise_id
+
+    mode = document.mode_classification  # "supervise" | "auto" (choisi au dépôt)
 
     # Trop peu de texte (image sans texte, fichier vide, OCR raté) : on ne demande
     # pas à l'IA de classer du vide — elle inventerait une réponse avec aplomb.
     # Repli explicite sur « Autre » avec un score nul, corrigeable manuellement.
+    # On ne crée jamais de catégorie à partir d'un document vide, même en mode auto.
     if len(texte) < MIN_CARACTERES_POUR_CLASSIFIER:
         resultat_ia = {
             "categorie": "Autre",
@@ -47,16 +62,42 @@ def _classifier_et_enregistrer(document: Document, db: Session) -> Classificatio
             "resume": "Aucun texte exploitable n'a pu être extrait de ce document "
                       "(fichier vide ou image sans texte lisible) : classement par défaut.",
         }
+        mode = "supervise"
         print(f"Classification : texte insuffisant pour {document.nom_fichier}, repli sur Autre.")
     else:
-        categories = charger_categories_actives()
-        resultat_ia = classifier(texte, categories)
+        categories = charger_categories_actives(entreprise_id)
+        resultat_ia = classifier(texte, categories, mode)
 
-    categorie = db.query(Categorie).filter(Categorie.nom == resultat_ia["categorie"]).first()
-    if categorie is None:
-        categorie = db.query(Categorie).filter(Categorie.nom == "Autre").first()
+    nom_propose = (resultat_ia["categorie"] or "").strip()
+
+    # Correspondance à une catégorie existante de l'entreprise, insensible à la casse
+    # (évite les doublons « Facture » / « facture »)
+    categorie = db.query(Categorie).filter(
+        Categorie.entreprise_id == entreprise_id,
+        func.lower(Categorie.nom) == nom_propose.lower(),
+    ).first()
+
+    if categorie is None and mode == "auto" and nom_propose and nom_propose.lower() != "autre":
+        # EF-16b : aucune catégorie existante ne correspond -> l'IA en crée une nouvelle
+        # (origine AUTO), immédiatement disponible pour les dépôts suivants
+        categorie = Categorie(
+            nom=nom_propose,
+            description="Créée automatiquement par l'IA",
+            entreprise_id=entreprise_id,
+            origine="AUTO",
+        )
+        db.add(categorie)
+        db.flush()  # obtenir l'id avant de créer la classification
+        print(f"Mode auto : nouvelle catégorie « {nom_propose} » créée pour {document.nom_fichier}.")
+
+    if categorie is None:  # mode supervisé, ou repli après un « Autre » proposé
+        categorie = db.query(Categorie).filter(
+            Categorie.entreprise_id == entreprise_id, Categorie.nom == "Autre"
+        ).first()
     if categorie is None:  # « Autre » supprimée ou renommée : dernier filet de sécurité
-        categorie = db.query(Categorie).filter(Categorie.active == True).first()
+        categorie = db.query(Categorie).filter(
+            Categorie.entreprise_id == entreprise_id, Categorie.active == True
+        ).first()
 
     document.resume = resultat_ia["resume"]
     classification = Classification(
@@ -122,12 +163,52 @@ STORAGE_DIR.mkdir(exist_ok=True)
 
 @app.get("/health")
 def health():
-    return {"status": "C'est michael qui a developpé"}
+    return {"status": "ok"}
+
+
+class DemandeAcces(BaseModel):
+    entreprise: str
+    prenom: str
+    nom: str
+    mail: str
+    telephone: str | None = None
+    message: str | None = None
+
+
+@app.post("/demandes")
+def demander_acces(donnees: DemandeAcces):
+    """Formulaire public de la landing : envoie une demande d'ouverture d'espace à l'éditeur."""
+    entreprise = donnees.entreprise.strip()
+    prenom = donnees.prenom.strip()
+    nom = donnees.nom.strip()
+    mail = donnees.mail.strip()
+    if not (entreprise and prenom and nom and mail):
+        raise HTTPException(
+            status_code=400, detail="Entreprise, prénom, nom et e-mail sont obligatoires"
+        )
+
+    corps = (
+        "Nouvelle demande d'ouverture d'espace depuis le site.\n\n"
+        f"Entreprise : {entreprise}\n"
+        f"Contact : {prenom} {nom}\n"
+        f"E-mail : {mail}\n"
+        f"Téléphone : {donnees.telephone.strip() if donnees.telephone else 'non renseigné'}\n\n"
+        f"Message :\n{donnees.message.strip() if donnees.message else '(aucun)'}\n"
+    )
+    try:
+        envoyer_email(DEMANDE_DEST, f"Demande d'accès : {entreprise}", corps)
+    except Exception as exc:
+        print(f"Échec d'envoi de la demande d'accès ({mail}) : {exc!r}")
+        raise HTTPException(
+            status_code=503,
+            detail="Impossible d'envoyer la demande pour le moment. Réessayez plus tard.",
+        )
+    return {"detail": "Demande envoyée"}
 
 
 @app.get("/categories")
 def lister_categories(employe: Employe = Depends(get_current_employe)):
-    return charger_categories_actives()
+    return charger_categories_actives(employe.entreprise_id)
 
 
 def _serialiser_categorie(categorie: Categorie) -> dict:
@@ -136,12 +217,18 @@ def _serialiser_categorie(categorie: Categorie) -> dict:
         "nom": categorie.nom,
         "description": categorie.description,
         "active": categorie.active,
+        "origine": categorie.origine,
     }
 
 
 @app.get("/categories/toutes")
 def lister_toutes_categories(admin: Employe = Depends(get_current_admin), db: Session = Depends(get_db)):
-    categories = db.query(Categorie).order_by(Categorie.nom).all()
+    categories = (
+        db.query(Categorie)
+        .filter(Categorie.entreprise_id == admin.entreprise_id)
+        .order_by(Categorie.nom)
+        .all()
+    )
     # Nombre de documents actuellement rattachés à chaque catégorie (classification courante)
     volumes = dict(
         db.query(Classification.categorie_id, func.count())
@@ -166,10 +253,18 @@ def creer_categorie(
     admin: Employe = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    if db.query(Categorie).filter(Categorie.nom == donnees.nom).first():
+    existe = db.query(Categorie).filter(
+        Categorie.nom == donnees.nom,
+        Categorie.entreprise_id == admin.entreprise_id,
+    ).first()
+    if existe:
         raise HTTPException(status_code=400, detail="Cette catégorie existe déjà")
 
-    categorie = Categorie(nom=donnees.nom, description=donnees.description)
+    categorie = Categorie(
+        nom=donnees.nom,
+        description=donnees.description,
+        entreprise_id=admin.entreprise_id,
+    )
     db.add(categorie)
     db.commit()
     db.refresh(categorie)
@@ -189,7 +284,7 @@ def modifier_categorie(
     db: Session = Depends(get_db),
 ):
     categorie = db.get(Categorie, id_categorie)
-    if categorie is None:
+    if categorie is None or categorie.entreprise_id != admin.entreprise_id:
         raise HTTPException(status_code=404, detail="Catégorie introuvable")
 
     donnees = modification.model_dump(exclude_unset=True)
@@ -212,7 +307,7 @@ def changer_statut_categorie(
     db: Session = Depends(get_db),
 ):
     categorie = db.get(Categorie, id_categorie)
-    if categorie is None:
+    if categorie is None or categorie.entreprise_id != admin.entreprise_id:
         raise HTTPException(status_code=404, detail="Catégorie introuvable")
 
     categorie.active = changement.active
@@ -227,18 +322,64 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
         raise HTTPException(status_code=401, detail="Email ou mot de passe incorrect")
     if not employe.statut:
         raise HTTPException(status_code=403, detail="Compte désactivé")
+    if employe.entreprise_id is not None and employe.entreprise is not None \
+            and not employe.entreprise.statut:
+        raise HTTPException(status_code=403, detail="Entreprise suspendue")
 
-    employe.derniere_connexion = datetime.now(timezone.utc)
+    # EF-01b : second facteur obligatoire — on n'ouvre pas encore la session,
+    # on envoie un code OTP à usage unique par e-mail
+    code = generer_code_otp()
+    employe.otp_hash = hacher_secret(code)
+    employe.otp_expiration = datetime.now(timezone.utc) + timedelta(minutes=OTP_VALIDITE_MINUTES)
     db.commit()
+    try:
+        envoyer_email(
+            employe.mail,
+            "Votre code de connexion",
+            f"Bonjour {employe.prenom},\n\n"
+            f"Votre code de vérification est : {code}\n"
+            f"Il est valable {OTP_VALIDITE_MINUTES} minutes.\n\n"
+            "Si vous n'êtes pas à l'origine de cette connexion, ignorez ce message.",
+        )
+    except Exception as exc:
+        # Un e-mail qui échoue ne doit pas remonter une erreur 500 illisible
+        print(f"Échec d'envoi de l'e-mail OTP à {employe.mail} : {exc!r}")
+        raise HTTPException(
+            status_code=503,
+            detail="Impossible d'envoyer le code de vérification pour le moment. Réessaie plus tard.",
+        )
+    return {"otp_requis": True, "mail": employe.mail}
 
-    token = creer_token_acces(employe)
+
+def _reponse_session(employe: Employe) -> dict:
     return {
-        "access_token": token,
+        "access_token": creer_token_acces(employe),
         "token_type": "bearer",
         "role": employe.role,
         "prenom": employe.prenom,
         "nom": employe.nom,
     }
+
+
+class VerificationOTP(BaseModel):
+    mail: str
+    code: str
+
+
+@app.post("/auth/verifier-otp")
+def verifier_otp(donnees: VerificationOTP, db: Session = Depends(get_db)):
+    employe = db.query(Employe).filter(Employe.mail == donnees.mail).first()
+    erreur = HTTPException(status_code=401, detail="Code invalide ou expiré")
+    if (employe is None or est_expire(employe.otp_expiration)
+            or not verifier_secret(donnees.code, employe.otp_hash)):
+        raise erreur
+
+    # Code correct : usage unique (on l'efface) et ouverture de la session
+    employe.otp_hash = None
+    employe.otp_expiration = None
+    employe.derniere_connexion = datetime.now(timezone.utc)
+    db.commit()
+    return _reponse_session(employe)
 
 
 async def _classer_lot_en_arriere_plan(ids_documents: list[uuid.UUID]):
@@ -266,9 +407,13 @@ async def _classer_lot_en_arriere_plan(ids_documents: list[uuid.UUID]):
 @app.post("/documents")
 async def deposer_documents(
     fichiers: list[UploadFile] = File(...),
+    mode: str = Form("supervise"),  # "supervise" (repli Autre) ou "auto" (EF-16b)
     employe: Employe = Depends(get_current_employe),
     db: Session = Depends(get_db),
 ):
+    if mode not in ("supervise", "auto"):
+        mode = "supervise"
+
     if len(fichiers) > MAX_FICHIERS_PAR_DEPOT:
         raise HTTPException(
             status_code=400,
@@ -329,6 +474,7 @@ async def deposer_documents(
             taille=len(contenu),
             chemin_stockage=str(chemin_stockage),
             texte_extrait=texte,
+            mode_classification=mode,
         )
         db.add(document)
         db.commit()
@@ -378,6 +524,7 @@ def _serialiser_document(document: Document) -> dict:
     return {
         "id_doc": str(document.id_doc),
         "nom_fichier": document.nom_fichier,
+        "format": document.format,
         "date_depot": document.date_depot.isoformat(),
         "categorie": classification.categorie.nom if classification else None,
         "score": float(classification.score_confiance) if classification else None,
@@ -508,7 +655,9 @@ def corriger_classification(
     document = _recuperer_document_de_l_employe(id_doc, employe, db)
 
     categorie = db.query(Categorie).filter(
-        Categorie.nom == correction.nouvelle_categorie, Categorie.active == True
+        Categorie.nom == correction.nouvelle_categorie,
+        Categorie.active == True,
+        Categorie.entreprise_id == employe.entreprise_id,
     ).first()
     if categorie is None:
         raise HTTPException(status_code=400, detail="Catégorie inconnue ou inactive")
@@ -573,6 +722,7 @@ def _serialiser_compte(employe: Employe) -> dict:
         "telephone": employe.telephone,
         "role": employe.role,
         "statut": employe.statut,
+        "en_attente_activation": employe.activation_hash is not None,
         "date_creation": employe.date_creation.isoformat(),
         "derniere_connexion": employe.derniere_connexion.isoformat() if employe.derniere_connexion else None,
     }
@@ -580,8 +730,50 @@ def _serialiser_compte(employe: Employe) -> dict:
 
 @app.get("/comptes")
 def lister_comptes(admin: Employe = Depends(get_current_admin), db: Session = Depends(get_db)):
-    comptes = db.query(Employe).order_by(Employe.date_creation.desc()).all()
+    comptes = (
+        db.query(Employe)
+        .filter(Employe.entreprise_id == admin.entreprise_id)
+        .order_by(Employe.date_creation.desc())
+        .all()
+    )
     return [_serialiser_compte(c) for c in comptes]
+
+
+def _provisionner_compte(db, *, nom, prenom, mail, role, entreprise_id, telephone=None):
+    """Crée un compte sans mot de passe utilisable et envoie le lien d'activation (EF-02b).
+    Le compte reçoit un mot de passe aléatoire inutilisable tant qu'il n'est pas activé."""
+    token = generer_token_activation()
+    compte = Employe(
+        nom=nom,
+        prenom=prenom,
+        mail=mail,
+        telephone=telephone,
+        mot_de_passe=hash_password(generer_token_activation()),  # inutilisable tant que non activé
+        role=role,
+        entreprise_id=entreprise_id,
+        activation_hash=hacher_secret(token),
+        activation_expiration=datetime.now(timezone.utc) + timedelta(hours=ACTIVATION_VALIDITE_HEURES),
+    )
+    db.add(compte)
+    db.commit()
+    db.refresh(compte)
+
+    lien = f"{FRONTEND_URL}/activer?token={token}&mail={quote(mail)}"
+    try:
+        envoyer_email(
+            mail,
+            "Activez votre compte",
+            f"Bonjour {prenom},\n\n"
+            "Un compte a été créé pour vous sur la plateforme de classification de documents.\n"
+            "Cliquez sur le lien ci-dessous pour définir votre mot de passe et activer votre compte :\n\n"
+            f"{lien}\n\n"
+            f"Ce lien est valable {ACTIVATION_VALIDITE_HEURES} heures.",
+        )
+    except Exception as exc:
+        # Le compte est créé ; l'e-mail est au mieux — on n'échoue pas la requête pour autant
+        print(f"Échec d'envoi de l'e-mail d'activation à {mail} : {exc!r}")
+
+    return compte
 
 
 class CreationCompte(BaseModel):
@@ -589,7 +781,6 @@ class CreationCompte(BaseModel):
     prenom: str
     mail: str
     telephone: str | None = None
-    mot_de_passe: str
     role: str = "EMPLOYE"
 
 
@@ -605,18 +796,37 @@ def creer_compte(
     if db.query(Employe).filter(Employe.mail == donnees.mail).first():
         raise HTTPException(status_code=400, detail="Cet email est déjà utilisé")
 
-    nouveau_compte = Employe(
-        nom=donnees.nom,
-        prenom=donnees.prenom,
-        mail=donnees.mail,
-        telephone=donnees.telephone,
-        mot_de_passe=hash_password(donnees.mot_de_passe),
-        role=donnees.role,
+    compte = _provisionner_compte(
+        db, nom=donnees.nom, prenom=donnees.prenom, mail=donnees.mail,
+        role=donnees.role, entreprise_id=admin.entreprise_id, telephone=donnees.telephone,
     )
-    db.add(nouveau_compte)
+    return _serialiser_compte(compte)
+
+
+class ActivationCompte(BaseModel):
+    mail: str
+    token: str
+    mot_de_passe: str
+
+
+@app.post("/auth/activer")
+def activer_compte(donnees: ActivationCompte, db: Session = Depends(get_db)):
+    employe = db.query(Employe).filter(Employe.mail == donnees.mail).first()
+    erreur = HTTPException(status_code=400, detail="Lien d'activation invalide ou expiré")
+    if (employe is None or est_expire(employe.activation_expiration)
+            or not verifier_secret(donnees.token, employe.activation_hash)):
+        raise erreur
+    if len(donnees.mot_de_passe) < 8:
+        raise HTTPException(
+            status_code=400, detail="Le mot de passe doit contenir au moins 8 caractères"
+        )
+
+    employe.mot_de_passe = hash_password(donnees.mot_de_passe)
+    employe.activation_hash = None
+    employe.activation_expiration = None
+    employe.statut = True
     db.commit()
-    db.refresh(nouveau_compte)
-    return _serialiser_compte(nouveau_compte)
+    return {"detail": "Compte activé. Vous pouvez maintenant vous connecter."}
 
 
 class ModificationCompte(BaseModel):
@@ -634,10 +844,15 @@ def modifier_compte(
     db: Session = Depends(get_db),
 ):
     compte = db.get(Employe, id_compte)
-    if compte is None:
+    if compte is None or compte.entreprise_id != admin.entreprise_id:
         raise HTTPException(status_code=404, detail="Compte introuvable")
 
     donnees = modification.model_dump(exclude_unset=True)
+    nouveau_mail = donnees.get("mail")
+    if nouveau_mail and nouveau_mail != compte.mail:
+        if db.query(Employe).filter(Employe.mail == nouveau_mail).first():
+            raise HTTPException(status_code=400, detail="Cet email est déjà utilisé")
+
     for champ, valeur in donnees.items():
         setattr(compte, champ, valeur)
 
@@ -663,7 +878,7 @@ def changer_statut_compte(
         )
 
     compte = db.get(Employe, id_compte)
-    if compte is None:
+    if compte is None or compte.entreprise_id != admin.entreprise_id:
         raise HTTPException(status_code=404, detail="Compte introuvable")
 
     compte.statut = changement.statut
@@ -672,9 +887,14 @@ def changer_statut_compte(
 
 
 def _documents_periode(
-    db: Session, date_debut: datetime | None, date_fin: datetime | None
+    db: Session, date_debut: datetime | None, date_fin: datetime | None, entreprise_id
 ) -> list[Document]:
-    requete = db.query(Document)
+    # Cloisonnement : ne comptabiliser que les documents des employés de l'entreprise
+    requete = (
+        db.query(Document)
+        .join(Employe, Document.employe_id == Employe.id_compte)
+        .filter(Employe.entreprise_id == entreprise_id)
+    )
     if date_debut:
         requete = requete.filter(Document.date_depot >= date_debut)
     if date_fin:
@@ -689,7 +909,7 @@ def obtenir_metriques(
     admin: Employe = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    documents = _documents_periode(db, date_debut, date_fin)
+    documents = _documents_periode(db, date_debut, date_fin, admin.entreprise_id)
 
     total = len(documents)
     documents_corriges = sum(
@@ -731,7 +951,7 @@ def evaluer_classification(
     admin: Employe = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    documents = _documents_periode(db, date_debut, date_fin)
+    documents = _documents_periode(db, date_debut, date_fin, admin.entreprise_id)
 
     # Paires (prédiction du modèle, catégorie validée par l'humain)
     paires: list[tuple[str, str]] = []
@@ -777,15 +997,7 @@ def evaluer_classification(
     }
 
 
-@app.get("/metriques/export")
-def exporter_metriques_csv(
-    date_debut: datetime | None = None,
-    date_fin: datetime | None = None,
-    admin: Employe = Depends(get_current_admin),
-    db: Session = Depends(get_db),
-):
-    documents = _documents_periode(db, date_debut, date_fin)
-
+def _export_csv(documents: list[Document]) -> StreamingResponse:
     tampon = io.StringIO()
     # BOM UTF-8 : sans lui, Excel n'identifie pas l'encodage et abîme les accents
     tampon.write("﻿")
@@ -810,3 +1022,220 @@ def exporter_metriques_csv(
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=rapport_metriques.csv"},
     )
+
+
+def _export_pdf(
+    documents: list[Document], date_debut: datetime | None, date_fin: datetime | None
+) -> StreamingResponse:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    total = len(documents)
+    documents_corriges = sum(
+        1 for doc in documents if any(c.corrige_manuellement for c in doc.classifications)
+    )
+    taux_precision = (total - documents_corriges) / total if total else None
+
+    repartition: dict[str, int] = {}
+    for doc in documents:
+        classification = _classification_actuelle(doc)
+        if classification:
+            nom = classification.categorie.nom
+            repartition[nom] = repartition.get(nom, 0) + 1
+
+    styles = getSampleStyleSheet()
+    style_cellule = ParagraphStyle("cellule", fontSize=8, leading=10)
+    bleu, gris = colors.HexColor("#274060"), colors.HexColor("#c9c9c9")
+
+    def _tableau(donnees, largeurs, entete=True):
+        t = Table(donnees, colWidths=largeurs, repeatRows=1 if entete else 0)
+        style = [
+            ("GRID", (0, 0), (-1, -1), 0.5, gris),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]
+        if entete:
+            style += [
+                ("BACKGROUND", (0, 0), (-1, 0), bleu),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f6f8fa")]),
+            ]
+        t.setStyle(TableStyle(style))
+        return t
+
+    elements = [Paragraph("Rapport de métriques — Classification IA", styles["Title"])]
+    debut = date_debut.strftime("%d/%m/%Y") if date_debut else "origine"
+    fin = date_fin.strftime("%d/%m/%Y") if date_fin else "aujourd'hui"
+    elements.append(Paragraph(f"Période : {debut} → {fin}", styles["Normal"]))
+    elements.append(Spacer(1, 8 * mm))
+
+    taux_txt = f"{taux_precision * 100:.1f} %" if taux_precision is not None else "—"
+    synthese = [
+        ["Documents traités", str(total)],
+        ["Corrigés manuellement", str(documents_corriges)],
+        ["Taux de précision global", taux_txt],
+    ]
+    synth = _tableau(synthese, [80 * mm, 40 * mm], entete=False)
+    synth.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.5, gris),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f0f3f7")),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    elements.append(synth)
+    elements.append(Spacer(1, 8 * mm))
+
+    if repartition:
+        elements.append(Paragraph("Répartition par catégorie", styles["Heading2"]))
+        data = [["Catégorie", "Documents"]] + [
+            [nom, str(n)] for nom, n in sorted(repartition.items(), key=lambda x: -x[1])
+        ]
+        elements.append(_tableau(data, [80 * mm, 40 * mm]))
+        elements.append(Spacer(1, 8 * mm))
+
+    elements.append(Paragraph("Détail des documents", styles["Heading2"]))
+    lignes = [["Fichier", "Date", "Catégorie", "Score", "Corrigé"]]
+    for doc in documents:
+        classification = _classification_actuelle(doc)
+        lignes.append([
+            Paragraph(doc.nom_fichier, style_cellule),
+            doc.date_depot.strftime("%d/%m/%Y %H:%M"),
+            Paragraph(classification.categorie.nom if classification else "—", style_cellule),
+            f"{float(classification.score_confiance):.2f}" if classification else "—",
+            "Oui" if (classification and classification.corrige_manuellement) else "Non",
+        ])
+    elements.append(_tableau(lignes, [52 * mm, 30 * mm, 40 * mm, 16 * mm, 18 * mm]))
+
+    tampon = io.BytesIO()
+    SimpleDocTemplate(
+        tampon, pagesize=A4,
+        leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm,
+    ).build(elements)
+    tampon.seek(0)
+
+    return StreamingResponse(
+        tampon,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=rapport_metriques.pdf"},
+    )
+
+
+@app.get("/metriques/export")
+def exporter_metriques(
+    format: str = "csv",
+    date_debut: datetime | None = None,
+    date_fin: datetime | None = None,
+    admin: Employe = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    if format not in ("csv", "pdf"):
+        raise HTTPException(status_code=400, detail="Format invalide, attendu : csv ou pdf")
+
+    documents = _documents_periode(db, date_debut, date_fin, admin.entreprise_id)
+    if format == "pdf":
+        return _export_pdf(documents, date_debut, date_fin)
+    return _export_csv(documents)
+
+
+# --- Gestion des entreprises (EF-06b) : réservée au super-administrateur ---
+
+def _serialiser_entreprise(entreprise: Entreprise, nb_employes: int = 0, nb_documents: int = 0) -> dict:
+    return {
+        "id_entreprise": str(entreprise.id_entreprise),
+        "nom": entreprise.nom,
+        "statut": entreprise.statut,
+        "date_creation": entreprise.date_creation.isoformat(),
+        "nb_employes": nb_employes,
+        "nb_documents": nb_documents,
+    }
+
+
+@app.get("/entreprises")
+def lister_entreprises(
+    superadmin: Employe = Depends(get_current_superadmin), db: Session = Depends(get_db)
+):
+    entreprises = db.query(Entreprise).order_by(Entreprise.date_creation.desc()).all()
+    # Volumes par entreprise : le super-admin supervise sans accéder aux documents eux-mêmes
+    nb_emp = dict(
+        db.query(Employe.entreprise_id, func.count(Employe.id_compte))
+        .group_by(Employe.entreprise_id).all()
+    )
+    nb_doc = dict(
+        db.query(Employe.entreprise_id, func.count(Document.id_doc))
+        .join(Document, Document.employe_id == Employe.id_compte)
+        .group_by(Employe.entreprise_id).all()
+    )
+    return [
+        _serialiser_entreprise(e, nb_emp.get(e.id_entreprise, 0), nb_doc.get(e.id_entreprise, 0))
+        for e in entreprises
+    ]
+
+
+class CreationEntreprise(BaseModel):
+    nom: str
+    admin_nom: str
+    admin_prenom: str
+    admin_mail: str
+
+
+@app.post("/entreprises")
+def creer_entreprise(
+    donnees: CreationEntreprise,
+    superadmin: Employe = Depends(get_current_superadmin),
+    db: Session = Depends(get_db),
+):
+    nom = donnees.nom.strip()
+    admin_nom = donnees.admin_nom.strip()
+    admin_prenom = donnees.admin_prenom.strip()
+    admin_mail = donnees.admin_mail.strip()
+
+    if not nom:
+        raise HTTPException(status_code=400, detail="Le nom de l'entreprise est obligatoire")
+    if not (admin_nom and admin_prenom and admin_mail):
+        raise HTTPException(
+            status_code=400,
+            detail="Le nom, le prénom et l'e-mail de l'administrateur sont obligatoires",
+        )
+    if db.query(Entreprise).filter(Entreprise.nom == nom).first():
+        raise HTTPException(status_code=400, detail="Cette entreprise existe déjà")
+    # Vérifié AVANT de créer l'entreprise, pour ne pas laisser une entreprise sans administrateur
+    if db.query(Employe).filter(Employe.mail == admin_mail).first():
+        raise HTTPException(status_code=400, detail="Cet e-mail est déjà utilisé")
+
+    entreprise = Entreprise(nom=nom)
+    db.add(entreprise)
+    db.commit()
+    db.refresh(entreprise)
+
+    # Premier administrateur de l'entreprise : créé et invité par e-mail (lien d'activation)
+    _provisionner_compte(
+        db, nom=admin_nom, prenom=admin_prenom, mail=admin_mail,
+        role="ADMINISTRATEUR", entreprise_id=entreprise.id_entreprise,
+    )
+    return _serialiser_entreprise(entreprise)
+
+
+class ChangementStatutEntreprise(BaseModel):
+    statut: bool
+
+
+@app.patch("/entreprises/{id_entreprise}/statut")
+def changer_statut_entreprise(
+    id_entreprise: uuid.UUID,
+    changement: ChangementStatutEntreprise,
+    superadmin: Employe = Depends(get_current_superadmin),
+    db: Session = Depends(get_db),
+):
+    entreprise = db.get(Entreprise, id_entreprise)
+    if entreprise is None:
+        raise HTTPException(status_code=404, detail="Entreprise introuvable")
+
+    entreprise.statut = changement.statut
+    db.commit()
+    return _serialiser_entreprise(entreprise)

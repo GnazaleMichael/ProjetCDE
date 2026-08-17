@@ -14,22 +14,36 @@ MAX_CARACTERES_TEXTE = 4000
 CHAMPS_REPONSE_ATTENDUS = {"categorie", "score", "resume"}
 
 
-def charger_categories_actives() -> list[str]:
+def charger_categories_actives(entreprise_id) -> list[str]:
+    """Catégories actives de l'entreprise donnée (cloisonnement EF-16d)."""
     session = SessionLocal()
     try:
-        resultats = session.query(Categorie.nom).filter(Categorie.active == True).all()
+        resultats = session.query(Categorie.nom).filter(
+            Categorie.active == True,
+            Categorie.entreprise_id == entreprise_id,
+        ).all()
         return [nom for (nom,) in resultats]
     finally:
         session.close()
 
 
-def construire_prompt_systeme(categories: list[str]) -> str:
+def construire_prompt_systeme(categories: list[str], mode: str = "supervise") -> str:
     categories_str = ", ".join(categories)
+    if mode == "auto":
+        # EF-16b : en mode automatique, l'IA peut proposer une nouvelle catégorie
+        regle_repli = (
+            'Si le contenu ne correspond clairement à aucune de ces catégories, propose le nom '
+            'd\'une NOUVELLE catégorie, courte et générique (1 à 3 mots, ex. "Bon de commande", '
+            '"Bulletin de paie"). N\'utilise "Autre" qu\'en dernier recours, si le document est '
+            'vraiment inclassable.'
+        )
+    else:
+        regle_repli = 'Si le contenu ne correspond clairement à aucune catégorie, utilise "Autre".'
     return f"""Tu es un assistant spécialisé dans la classification de documents d'entreprise.
 
 Classe le document suivant dans l'une de ces catégories : {categories_str}.
 
-Si le contenu ne correspond clairement à aucune catégorie, utilise "Autre".
+{regle_repli}
 
 Réponds uniquement en JSON, sans texte avant ni après, avec exactement ces trois champs :
 - "categorie" : le nom exact de la catégorie (string)
@@ -37,12 +51,12 @@ Réponds uniquement en JSON, sans texte avant ni après, avec exactement ces tro
 - "resume" : résumé du document en 2 à 3 phrases (string)"""
 
 
-def classifier(texte: str, categories: list[str]) -> dict:
+def classifier(texte: str, categories: list[str], mode: str = "supervise") -> dict:
     texte_tronque = texte[:MAX_CARACTERES_TEXTE]
     payload = {
         "model": MODEL,
         "messages": [
-            {"role": "system", "content": construire_prompt_systeme(categories)},
+            {"role": "system", "content": construire_prompt_systeme(categories, mode)},
             {"role": "user", "content": f"Document à classer :\n{texte_tronque}"},
         ],
         "format": "json",

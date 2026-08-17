@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import Icon from './Icon'
 
 /* Dialogue modal réutilisable : entête + contenu libre + pied Annuler/Valider.
    Le contenu est enveloppé dans un <form> : la touche Entrée valide,
@@ -24,7 +25,7 @@ export default function Dialogue({
       <div className="modal modal-petite" onClick={(e) => e.stopPropagation()}>
         <div className="modal-entete">
           <span className="titre">{titre}</span>
-          <button type="button" className="btn-icone" title="Fermer" onClick={onFermer}>✕</button>
+          <button type="button" className="btn-icone" title="Fermer" onClick={onFermer}><Icon name="croix" size={16} /></button>
         </div>
         <form
           className="dialogue-corps"

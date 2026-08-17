@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
+import Icon from './Icon'
 import { sauvegarderBlob } from '../telechargement'
 
 // Ce que le navigateur sait afficher nativement ; pour docx/xlsx,
@@ -70,9 +71,9 @@ export default function Apercu({ doc, token, onClose }) {
         <div className="modal-entete">
           <span className="nom">{doc.nom_fichier}</span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={telecharger}>
-            ⭳ Télécharger
+            <Icon name="telecharger" size={15} /> Télécharger
           </button>
-          <button type="button" className="btn-icone" title="Fermer" onClick={onClose}>✕</button>
+          <button type="button" className="btn-icone" title="Fermer" onClick={onClose}><Icon name="croix" size={16} /></button>
         </div>
 
         <div className="modal-corps">
@@ -89,7 +90,7 @@ export default function Apercu({ doc, token, onClose }) {
             <>
               {mode === 'extrait' && (
                 <p style={{ padding: '12px 16px 0', color: 'var(--encre-3)', fontSize: 13 }}>
-                  Prévisualisation native indisponible pour .{format} — texte extrait :
+                  Prévisualisation native indisponible pour .{format}. Texte extrait :
                 </p>
               )}
               <pre>{texte}</pre>

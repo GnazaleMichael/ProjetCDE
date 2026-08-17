@@ -3,3 +3,4 @@ backend/app/__pycache__/
 backend/storage/
 backend/.env
 *.pyc
+.vscode/

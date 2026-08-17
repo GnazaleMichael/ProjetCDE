@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
+import Icon from './Icon'
 import { sauvegarderBlob } from '../telechargement'
 
 function classeMetrique(valeur) {
@@ -33,8 +34,11 @@ export default function Supervision({ token }) {
     charger()
   }, [])
 
-  const exporterCsv = async () => {
-    const reponse = await apiFetch(`${API_URL}/metriques/export`, {
+  const exporter = async (format) => {
+    setErreur(null)
+    const url = new URL(`${API_URL}/metriques/export`)
+    url.searchParams.set('format', format)
+    const reponse = await apiFetch(url, {
       headers: { Authorization: `Bearer ${token}` },
     })
     if (!reponse.ok) {
@@ -42,7 +46,7 @@ export default function Supervision({ token }) {
       return
     }
     const blob = await reponse.blob()
-    await sauvegarderBlob(blob, 'rapport_metriques.csv')
+    await sauvegarderBlob(blob, `rapport_metriques.${format}`)
   }
 
   if (erreur) return <div className="alerte alerte-erreur">{erreur}</div>
@@ -60,9 +64,14 @@ export default function Supervision({ token }) {
     <>
       <div className="entete-actions">
         <p className="sous-titre">Évaluation du modèle de classification IA</p>
-        <button type="button" className="btn btn-ghost" onClick={exporterCsv}>
-          ⭳ Exporter CSV
-        </button>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" className="btn btn-ghost" onClick={() => exporter('csv')}>
+            <Icon name="telecharger" size={16} /> Exporter CSV
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => exporter('pdf')}>
+            <Icon name="telecharger" size={16} /> Exporter PDF
+          </button>
+        </div>
       </div>
 
       <div className="tuiles">
@@ -74,14 +83,14 @@ export default function Supervision({ token }) {
         <div className="tuile">
           <div className="libelle">Corrigés manuellement</div>
           <div className="valeur">{metriques.documents_corriges}</div>
-          <div className="note">{partCorriges !== null ? `${partCorriges} % du total` : '—'}</div>
+          <div className="note">{partCorriges !== null ? `${partCorriges} % du total` : 'n/d'}</div>
         </div>
         <div className="tuile">
           <div className="libelle">Taux de précision global</div>
           <div className="valeur">
             {metriques.taux_precision_global !== null
               ? `${(metriques.taux_precision_global * 100).toFixed(1)} %`
-              : '—'}
+              : 'n/d'}
           </div>
           <div className="note">basé sur les corrections</div>
         </div>
@@ -133,13 +142,13 @@ export default function Supervision({ token }) {
                       <span className="badge" style={{ '--c': couleurDe(couleurs, cat) }}>{cat}</span>
                     </td>
                     <td className={`num ${classeMetrique(m.precision)}`}>
-                      {m.precision !== null ? m.precision.toFixed(2) : '—'}
+                      {m.precision !== null ? m.precision.toFixed(2) : 'n/d'}
                     </td>
                     <td className={`num ${classeMetrique(m.rappel)}`}>
-                      {m.rappel !== null ? m.rappel.toFixed(2) : '—'}
+                      {m.rappel !== null ? m.rappel.toFixed(2) : 'n/d'}
                     </td>
                     <td className={`num ${classeMetrique(m.f1)}`}>
-                      {m.f1 !== null ? m.f1.toFixed(2) : '—'}
+                      {m.f1 !== null ? m.f1.toFixed(2) : 'n/d'}
                     </td>
                     <td className="num">{m.support}</td>
                   </tr>
@@ -149,10 +158,12 @@ export default function Supervision({ token }) {
 
             <div className={`verdict-bande ${evaluation.objectif_atteint ? 'ok' : 'echec'}`}>
               <span>
-                F1 macro : <strong>{evaluation.f1_macro?.toFixed(2)}</strong> — objectif ≥ {evaluation.objectif_f1}
+                F1 macro : <strong>{evaluation.f1_macro?.toFixed(2)}</strong> (objectif ≥ {evaluation.objectif_f1})
               </span>
-              <span>
-                {evaluation.objectif_atteint ? '✓ Objectif atteint' : '✕ Objectif non atteint'}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {evaluation.objectif_atteint
+                  ? <><Icon name="check" size={15} /> Objectif atteint</>
+                  : <><Icon name="croix" size={15} /> Objectif non atteint</>}
               </span>
             </div>
           </div>

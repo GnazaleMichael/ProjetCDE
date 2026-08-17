@@ -3,6 +3,7 @@ import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
 import Apercu from './Apercu'
 import Dialogue from './Dialogue'
+import Icon from './Icon'
 import { sauvegarderBlob } from '../telechargement'
 
 function classeScore(score) {
@@ -30,6 +31,7 @@ export default function Historique({ token }) {
   const [categories, setCategories] = useState([])
   const [recherche, setRecherche] = useState('')
   const [filtre, setFiltre] = useState('')  // '' = toutes les catégories
+  const [grouperFormat, setGrouperFormat] = useState(false)
   const [apercu, setApercu] = useState(null)
   const [aRenommer, setARenommer] = useState(null)   // document en cours de renommage
   const [nomEdite, setNomEdite] = useState('')
@@ -153,7 +155,7 @@ export default function Historique({ token }) {
 
   return (
     <>
-      <p className="sous-titre">{documents.length} document(s){filtre ? ` — ${filtre}` : ' au total'}</p>
+      <p className="sous-titre">{documents.length} document(s){filtre ? ` de catégories ${filtre}` : ' au total'}</p>
 
       <div className="filtres">
         <button
@@ -192,7 +194,16 @@ export default function Historique({ token }) {
           disabled={documents.length === 0}
           title={filtre ? `Télécharger tous les fichiers « ${filtre} »` : 'Télécharger tous les fichiers affichés'}
         >
-          ⭳ Tout télécharger
+          <Icon name="telecharger" size={16} /> Tout télécharger
+        </button>
+        <button
+          type="button"
+          className={`btn btn-ghost ${grouperFormat ? 'actif' : ''}`}
+          onClick={() => setGrouperFormat((v) => !v)}
+          disabled={documents.length === 0}
+          title="Regrouper les documents par type de fichier"
+        >
+          <Icon name="grille" size={16} /> {grouperFormat ? 'Grouper : format' : 'Grouper par format'}
         </button>
       </form>
 
@@ -212,55 +223,72 @@ export default function Historique({ token }) {
           <p style={{ color: 'var(--encre-3)', padding: '16px 0 4px' }}>Aucun document.</p>
         )}
 
-        {documents.map((doc) => (
-          <div className="doc" key={doc.id_doc}>
-            <div className="doc-fichier">
-              <div className="doc-nom-ligne">
-                <span className="nom">{doc.nom_fichier}</span>
-                {doc.corrige_manuellement && <span className="pill pill-corrigee">corrigée</span>}
+        {(() => {
+          const rendreDoc = (doc) => (
+            <div className="doc" key={doc.id_doc}>
+              <div className="doc-fichier">
+                <div className="doc-nom-ligne">
+                  <span className="nom">{doc.nom_fichier}</span>
+                  {doc.corrige_manuellement && <span className="pill pill-corrigee">corrigée</span>}
+                </div>
+                <Resume texte={doc.resume} />
+                <select
+                  className="corriger"
+                  defaultValue=""
+                  onChange={(e) => { corriger(doc.id_doc, e.target.value); e.target.value = '' }}
+                >
+                  <option value="" disabled>Corriger la catégorie…</option>
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
               </div>
-              <Resume texte={doc.resume} />
-              <select
-                className="corriger"
-                defaultValue=""
-                onChange={(e) => { corriger(doc.id_doc, e.target.value); e.target.value = '' }}
-              >
-                <option value="" disabled>Corriger la catégorie…</option>
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
+
+              <span className="date">{new Date(doc.date_depot).toLocaleString('fr-FR')}</span>
+
+              <span>
+                {doc.categorie !== null && (
+                  <span className="badge" style={{ '--c': couleurDe(couleurs, doc.categorie) }}>
+                    {doc.categorie}
+                  </span>
+                )}
+              </span>
+
+              <span>
+                {doc.score !== null && (
+                  <span className={`pill ${classeScore(doc.score)}`}>{Math.round(doc.score * 100)} %</span>
+                )}
+              </span>
+
+              <span>
+                {doc.categorie === null
+                  ? <span className="pill pill-attente"><Icon name="horloge" size={13} /> En attente</span>
+                  : <span className="statut-ok">Classé</span>}
+              </span>
+
+              <span className="doc-icones">
+                <button type="button" className="btn-icone" title="Prévisualiser" onClick={() => setApercu(doc)}><Icon name="oeil" size={17} /></button>
+                <button type="button" className="btn-icone" title="Renommer" onClick={() => ouvrirRenommage(doc)}><Icon name="crayon" size={17} /></button>
+                <button type="button" className="btn-icone danger" title="Supprimer" onClick={() => setASupprimer(doc)}><Icon name="corbeille" size={17} /></button>
+              </span>
             </div>
+          )
 
-            <span className="date">{new Date(doc.date_depot).toLocaleString('fr-FR')}</span>
+          if (!grouperFormat) return documents.map(rendreDoc)
 
-            <span>
-              {doc.categorie !== null && (
-                <span className="badge" style={{ '--c': couleurDe(couleurs, doc.categorie) }}>
-                  {doc.categorie}
-                </span>
-              )}
-            </span>
-
-            <span>
-              {doc.score !== null && (
-                <span className={`pill ${classeScore(doc.score)}`}>{Math.round(doc.score * 100)} %</span>
-              )}
-            </span>
-
-            <span>
-              {doc.categorie === null
-                ? <span className="pill pill-attente">⏳ En attente</span>
-                : <span className="statut-ok">Classé</span>}
-            </span>
-
-            <span className="doc-icones">
-              <button type="button" className="btn-icone" title="Prévisualiser" onClick={() => setApercu(doc)}>👁</button>
-              <button type="button" className="btn-icone" title="Renommer" onClick={() => ouvrirRenommage(doc)}>✎</button>
-              <button type="button" className="btn-icone danger" title="Supprimer" onClick={() => setASupprimer(doc)}>🗑</button>
-            </span>
-          </div>
-        ))}
+          // EF-18b : regrouper les documents affichés par type de fichier (format)
+          const groupes = documents.reduce((acc, doc) => {
+            const fmt = (doc.format || 'autre').toUpperCase()
+            ;(acc[fmt] ||= []).push(doc)
+            return acc
+          }, {})
+          return Object.keys(groupes).sort().map((fmt) => (
+            <div className="groupe-format" key={fmt}>
+              <div className="groupe-format-titre">{fmt} · {groupes[fmt].length} document(s)</div>
+              {groupes[fmt].map(rendreDoc)}
+            </div>
+          ))
+        })()}
       </div>
 
       {apercu && <Apercu doc={apercu} token={token} onClose={() => setApercu(null)} />}

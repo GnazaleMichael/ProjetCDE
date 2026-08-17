@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
 import Dialogue from './Dialogue'
+import Icon from './Icon'
 
 export default function CategoriesAdmin({ token }) {
   const [categories, setCategories] = useState([])
@@ -120,6 +121,7 @@ export default function CategoriesAdmin({ token }) {
               <tr>
                 <th>Nom</th>
                 <th>Description</th>
+                <th>Origine</th>
                 <th className="num">Docs</th>
                 <th>Statut</th>
                 <th></th>
@@ -132,6 +134,11 @@ export default function CategoriesAdmin({ token }) {
                     <span className="badge" style={{ '--c': couleurDe(couleurs, cat.nom) }}>{cat.nom}</span>
                   </td>
                   <td style={{ color: 'var(--encre-2)' }}>{cat.description}</td>
+                  <td>
+                    {cat.origine === 'AUTO'
+                      ? <span className="pill pill-attente" title="Créée automatiquement par l'IA"><Icon name="ia" size={13} /> Auto</span>
+                      : <span style={{ color: 'var(--encre-3)' }}>Manuelle</span>}
+                  </td>
                   <td className="num">{cat.nb_documents}</td>
                   <td>
                     <span className={cat.active ? 'statut-ok' : 'statut-off'}>
@@ -140,7 +147,7 @@ export default function CategoriesAdmin({ token }) {
                   </td>
                   <td>
                     <div className="doc-icones">
-                      <button type="button" className="btn-icone" title="Modifier" onClick={() => ouvrirEdition(cat)}>✎</button>
+                      <button type="button" className="btn-icone" title="Modifier" onClick={() => ouvrirEdition(cat)}><Icon name="crayon" size={16} /></button>
                       <button
                         type="button"
                         className={`btn btn-sm ${cat.active ? 'btn-danger' : 'btn-ok'}`}

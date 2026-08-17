@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { API_URL, apiFetch } from '../api'
+import Icon from './Icon'
+import Dialogue from './Dialogue'
 
-const COMPTE_VIDE = { nom: '', prenom: '', mail: '', telephone: '', mot_de_passe: '', role: 'EMPLOYE' }
+const COMPTE_VIDE = { nom: '', prenom: '', mail: '', telephone: '', role: 'EMPLOYE' }
 
 export default function Comptes({ token }) {
   const [comptes, setComptes] = useState([])
   const [erreur, setErreur] = useState(null)
   const [nouveauCompte, setNouveauCompte] = useState(COMPTE_VIDE)
+  const [enEdition, setEnEdition] = useState(null)
+  const [brouillon, setBrouillon] = useState({ prenom: '', nom: '', mail: '', telephone: '' })
 
   const charger = async () => {
     setErreur(null)
@@ -60,6 +64,41 @@ export default function Comptes({ token }) {
     }
   }
 
+  const ouvrirEdition = (compte) => {
+    setBrouillon({
+      prenom: compte.prenom,
+      nom: compte.nom,
+      mail: compte.mail,
+      telephone: compte.telephone || '',
+    })
+    setEnEdition(compte)
+  }
+
+  const majBrouillon = (champ) => (e) => setBrouillon({ ...brouillon, [champ]: e.target.value })
+
+  const validerEdition = async () => {
+    setErreur(null)
+    const reponse = await apiFetch(`${API_URL}/comptes/${enEdition.id_compte}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        prenom: brouillon.prenom.trim(),
+        nom: brouillon.nom.trim(),
+        mail: brouillon.mail.trim(),
+        telephone: brouillon.telephone.trim() || null,
+      }),
+    })
+    setEnEdition(null)
+    if (reponse.ok) charger()
+    else {
+      const detail = await reponse.json()
+      setErreur(detail.detail || 'Échec de la modification')
+    }
+  }
+
   return (
     <>
       <p className="sous-titre">{comptes.length} compte(s) enregistré(s)</p>
@@ -72,24 +111,20 @@ export default function Comptes({ token }) {
           <div className="grille-2">
             <div className="champ">
               <label>Prénom</label>
-              <input type="text" value={nouveauCompte.prenom} onChange={maj('prenom')} placeholder="Sophie" required />
+              <input type="text" value={nouveauCompte.prenom} onChange={maj('prenom')} placeholder="Yann" required />
             </div>
             <div className="champ">
               <label>Nom</label>
-              <input type="text" value={nouveauCompte.nom} onChange={maj('nom')} placeholder="Martin" required />
+              <input type="text" value={nouveauCompte.nom} onChange={maj('nom')} placeholder="Michael" required />
             </div>
           </div>
           <div className="champ">
             <label>Email</label>
-            <input type="email" value={nouveauCompte.mail} onChange={maj('mail')} placeholder="prenom.nom@entreprise.fr" required />
+            <input type="email" value={nouveauCompte.mail} onChange={maj('mail')} placeholder="employe@metric-decision.com" required />
           </div>
           <div className="champ">
             <label>Téléphone</label>
-            <input type="text" value={nouveauCompte.telephone} onChange={maj('telephone')} placeholder="06 00 00 00 00" />
-          </div>
-          <div className="champ">
-            <label>Mot de passe</label>
-            <input type="password" value={nouveauCompte.mot_de_passe} onChange={maj('mot_de_passe')} required />
+            <input type="text" value={nouveauCompte.telephone} onChange={maj('telephone')} placeholder="0712712838" />
           </div>
           <div className="champ">
             <label>Rôle</label>
@@ -99,6 +134,10 @@ export default function Comptes({ token }) {
             </select>
           </div>
           <button type="submit" className="btn btn-large">+ Créer le compte</button>
+          <p className="note-aide">
+            Aucun mot de passe n'est saisi ici : un lien d'activation est envoyé par e-mail à la
+            personne, qui définit elle-même son mot de passe.
+          </p>
         </form>
 
         <div className="carte carte-liste">
@@ -126,18 +165,27 @@ export default function Comptes({ token }) {
                     </span>
                   </td>
                   <td>
-                    <span className={compte.statut ? 'statut-ok' : 'statut-off'}>
-                      {compte.statut ? 'Actif' : 'Désactivé'}
-                    </span>
+                    {compte.en_attente_activation ? (
+                      <span className="pill pill-attente"><Icon name="enveloppe" size={13} /> En attente d'activation</span>
+                    ) : (
+                      <span className={compte.statut ? 'statut-ok' : 'statut-off'}>
+                        {compte.statut ? 'Actif' : 'Désactivé'}
+                      </span>
+                    )}
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${compte.statut ? 'btn-danger' : 'btn-ok'}`}
-                      onClick={() => toggleStatut(compte)}
-                    >
-                      {compte.statut ? 'Désactiver' : 'Réactiver'}
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn-icone" title="Modifier" onClick={() => ouvrirEdition(compte)}>
+                        <Icon name="crayon" size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${compte.statut ? 'btn-danger' : 'btn-ok'}`}
+                        onClick={() => toggleStatut(compte)}
+                      >
+                        {compte.statut ? 'Désactiver' : 'Réactiver'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -145,6 +193,34 @@ export default function Comptes({ token }) {
           </table>
         </div>
       </div>
+
+      {enEdition && (
+        <Dialogue
+          titre={`Modifier ${enEdition.prenom} ${enEdition.nom}`}
+          texteValider="Enregistrer"
+          onFermer={() => setEnEdition(null)}
+          onValider={validerEdition}
+        >
+          <div className="grille-2">
+            <div className="champ">
+              <label>Prénom</label>
+              <input type="text" value={brouillon.prenom} onChange={majBrouillon('prenom')} autoFocus required />
+            </div>
+            <div className="champ">
+              <label>Nom</label>
+              <input type="text" value={brouillon.nom} onChange={majBrouillon('nom')} required />
+            </div>
+          </div>
+          <div className="champ">
+            <label>Email</label>
+            <input type="email" value={brouillon.mail} onChange={majBrouillon('mail')} required />
+          </div>
+          <div className="champ">
+            <label>Téléphone</label>
+            <input type="text" value={brouillon.telephone} onChange={majBrouillon('telephone')} />
+          </div>
+        </Dialogue>
+      )}
     </>
   )
 }
