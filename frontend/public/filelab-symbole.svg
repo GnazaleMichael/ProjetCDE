@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 92" width="92" height="92" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <g>
+  <rect x="0"  y="4"  width="80" height="13" rx="6.5" fill="#1B4A6B"/>
+  <rect x="0"  y="27" width="58" height="13" rx="6.5" fill="#2E9BC4"/>
+  <rect x="0"  y="50" width="36" height="13" rx="6.5" fill="#2E9BC4" opacity="0.5"/>
+  <circle cx="80" cy="79" r="12" fill="#2E9BC4"/>
+  <rect x="0"  y="73" width="52" height="13" rx="6.5" fill="#2E9BC4" opacity="0.25"/>
+  </g>
+</svg>

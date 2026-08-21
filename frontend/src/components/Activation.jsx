@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { API_URL } from '../api'
 import AuthLayout from './AuthLayout'
+import Logo from './Logo'
 
 export default function Activation({ mail, token, onActive }) {
   const [motDePasse, setMotDePasse] = useState('')
@@ -40,7 +41,7 @@ export default function Activation({ mail, token, onActive }) {
       <AuthLayout>
         <div className="connexion-carte">
           <div className="logo">
-            <strong>M&amp;D</strong>
+            <Logo variant="complet" className="logo-auth" />
             <span>Compte activé</span>
           </div>
           <p className="sous-titre" style={{ textAlign: 'center' }}>
@@ -62,7 +63,7 @@ export default function Activation({ mail, token, onActive }) {
     <AuthLayout>
       <form className="connexion-carte" onSubmit={handleSubmit}>
         <div className="logo">
-          <strong>M&amp;D</strong>
+          <Logo variant="complet" className="logo-auth" />
           <span>Activation du compte</span>
         </div>
         <p className="sous-titre" style={{ textAlign: 'center' }}>

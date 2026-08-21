@@ -77,4 +77,6 @@ def classifier(texte: str, categories: list[str], mode: str = "supervise") -> di
     if champs_manquants:
         raise ValueError(f"champs manquants {champs_manquants} — réponse brute : {contenu[:300]}")
 
+    # Durée d'inférence (ms), persistée par l'appelant pour le suivi des performances
+    resultat["duree_ms"] = round(duree * 1000)
     return resultat

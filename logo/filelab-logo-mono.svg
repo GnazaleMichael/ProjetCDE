@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 100" width="470" height="100" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <g>
+  <rect x="0"  y="4"  width="80" height="13" rx="6.5" fill="#111111"/>
+  <rect x="0"  y="27" width="58" height="13" rx="6.5" fill="#555555"/>
+  <rect x="0"  y="50" width="36" height="13" rx="6.5" fill="#888888"/>
+  <circle cx="80" cy="79" r="12" fill="#555555"/>
+  <rect x="0"  y="73" width="52" height="13" rx="6.5" fill="#BBBBBB"/>
+  </g>
+  <text x="126" y="50" font-size="42" font-weight="600" fill="#111111" letter-spacing="-1.2">File</text>
+  <text x="206" y="50" font-size="42" font-weight="200" fill="#111111" letter-spacing="-1.2">Lab</text>
+  <text x="127" y="78" font-size="10" letter-spacing="1.75" fill="#777777">VOS DOCUMENTS, CLASSÉS AUTOMATIQUEMENT</text>
+</svg>

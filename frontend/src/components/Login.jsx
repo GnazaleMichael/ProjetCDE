@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { API_URL } from '../api'
 import AuthLayout from './AuthLayout'
+import Logo from './Logo'
 
 export default function Login({ onConnexion, messageInitial }) {
   const [email, setEmail] = useState('')
@@ -70,7 +71,7 @@ export default function Login({ onConnexion, messageInitial }) {
       {etape === 'identifiants' ? (
         <form className="connexion-carte" onSubmit={handleIdentifiants}>
           <div className="logo">
-            <strong>M&amp;D</strong>
+            <Logo variant="complet" className="logo-auth" />
             
           </div>
 
@@ -107,7 +108,7 @@ export default function Login({ onConnexion, messageInitial }) {
       ) : (
         <form className="connexion-carte" onSubmit={handleOtp}>
           <div className="logo">
-            <strong>M&amp;D</strong>
+            <Logo variant="complet" className="logo-auth" />
             <span>Vérification en deux étapes</span>
           </div>
 

@@ -42,7 +42,7 @@ export default function Historique({ token }) {
   const charger = async (motRecherche = recherche, categorie = filtre) => {
     setErreur(null)
     try {
-      const url = new URL(`${API_URL}/documents`)
+      const url = new URL(`${API_URL}/documents`, window.location.origin)
       if (motRecherche) url.searchParams.set('recherche', motRecherche)
       if (categorie) url.searchParams.set('categorie', categorie)
 
@@ -136,7 +136,7 @@ export default function Historique({ token }) {
 
   const telechargerTout = async () => {
     setErreur(null)
-    const url = new URL(`${API_URL}/documents/archive`)
+    const url = new URL(`${API_URL}/documents/archive`, window.location.origin)
     if (recherche) url.searchParams.set('recherche', recherche)
     if (filtre) url.searchParams.set('categorie', filtre)
 

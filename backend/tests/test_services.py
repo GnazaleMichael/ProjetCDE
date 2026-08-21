@@ -56,4 +56,7 @@ def test_classifier_accepte_reponse_complete(monkeypatch):
         "app.services.requests.post",
         lambda *args, **kwargs: _FausseReponseHTTP(attendu),
     )
-    assert classifier("texte de test", ["Facture", "Autre"]) == attendu
+    resultat = classifier("texte de test", ["Facture", "Autre"])
+    assert {champ: resultat[champ] for champ in attendu} == attendu
+    # La durée d'inférence est ajoutée (en ms) pour l'instrumentation
+    assert isinstance(resultat["duree_ms"], int) and resultat["duree_ms"] >= 0

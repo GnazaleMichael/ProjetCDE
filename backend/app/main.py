@@ -106,6 +106,7 @@ def _classifier_et_enregistrer(document: Document, db: Session) -> Classificatio
         score_confiance=resultat_ia["score"],
         resume=resultat_ia["resume"],
         est_actuelle=True,
+        duree_ms=resultat_ia.get("duree_ms"),  # None pour le repli « texte insuffisant »
     )
     db.add(classification)
     db.commit()

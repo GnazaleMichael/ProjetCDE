@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import Logo from './Logo'
 
 const POINTS = [
   'Catégorie, score et résumé en quelques secondes',
@@ -11,8 +12,7 @@ export default function AuthLayout({ children }) {
     <div className="auth-page">
       <aside className="auth-brand">
         <Link to="/" className="auth-brand-logo">
-          <span className="marque-logo">M&amp;D</span>
-          <span>Metrics &amp; Decisions</span>
+          <Logo variant="blanc" className="logo-brand-auth" />
         </Link>
 
         <div className="auth-brand-corps">
@@ -24,7 +24,7 @@ export default function AuthLayout({ children }) {
           </ul>
         </div>
 
-        <span className="auth-brand-pied">© {new Date().getFullYear()} Metrics &amp; Decisions</span>
+        <span className="auth-brand-pied">© {new Date().getFullYear()} FileLab</span>
       </aside>
 
       <main className="auth-form-zone">{children}</main>

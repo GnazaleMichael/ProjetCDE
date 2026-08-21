@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
+import Logo from './Logo'
 
 export default function Footer() {
   return (
     <footer className="footer">
       <div className="footer-inner">
         <div className="footer-marque">
-          <span className="marque-logo">M&amp;D</span>
+          <Logo variant="blanc" className="logo-footer" />
           <p>
             Classification automatique de documents d'entreprise par intelligence artificielle,
             confidentielle et souveraine.
@@ -29,7 +30,7 @@ export default function Footer() {
         </div>
       </div>
       <div className="footer-bas">
-        <span>© {new Date().getFullYear()} Metrics &amp; Decisions. Tous droits réservés.</span>
+        <span>© {new Date().getFullYear()} FileLab. Tous droits réservés.</span>
       </div>
     </footer>
   )

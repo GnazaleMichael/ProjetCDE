@@ -19,21 +19,21 @@
   --filet-fort: rgba(147, 205, 221, 0.22);
   --survol: rgba(147, 205, 221, 0.07);
 
-  /* Accent de marque */
-  --accent: #25bdc1;
-  --accent-survol: #4cd4d6;
-  --accent-texte: #3fd8ca;
-  --accent-vif: #24e4bb;
-  --accent-lavis: rgba(37, 189, 193, 0.15);
+  /* Accent de marque FileLab (cyan) */
+  --accent: #2e9bc4;
+  --accent-survol: #4bb0d4;
+  --accent-texte: #6ec7e4;
+  --accent-vif: #2e9bc4;
+  --accent-lavis: rgba(46, 155, 196, 0.16);
   --violet: #9a86bd;
 
-  /* Couleurs d'action en aplat (plus de dégradés) */
-  --action: #1482a0;
-  --action-survol: #17a0b0;
+  /* Couleurs d'action FileLab (bleu marine) */
+  --action: #1b4a6b;
+  --action-survol: #24628a;
   --action-txt: #ffffff;
-  --navy: #093a48;
-  --grad-accent: #1482a0;
-  --grad-marque: #1482a0;
+  --navy: #1b4a6b;
+  --grad-accent: #1b4a6b;
+  --grad-marque: #1b4a6b;
 
   /* Statuts */
   --ok-t: #2fd39e;
@@ -83,11 +83,11 @@
   --filet-fort: rgba(9, 58, 72, 0.17);
   --survol: rgba(9, 58, 72, 0.045);
 
-  --accent: #1482a0;
-  --accent-survol: #0e6a84;
-  --accent-texte: #0e6a84;
-  --accent-vif: #04a49e;
-  --accent-lavis: rgba(20, 130, 160, 0.1);
+  --accent: #2e9bc4;
+  --accent-survol: #24628a;
+  --accent-texte: #1b4a6b;
+  --accent-vif: #2e9bc4;
+  --accent-lavis: rgba(46, 155, 196, 0.12);
   --violet: #6e5a8d;
 
   --ok-t: #0f9b83;
@@ -902,6 +902,16 @@ table.donnees tr:last-child td { border-bottom: none; }
   letter-spacing: -0.01em;
 }
 
+/* Logo FileLab : bascule couleur (thème clair) / blanc (thème sombre) */
+.logo-clair { display: block; }
+.logo-sombre { display: none; }
+:root:not([data-theme="clair"]) .logo-clair { display: none; }
+:root:not([data-theme="clair"]) .logo-sombre { display: block; }
+.logo-navbar { height: 30px; width: auto; }
+.logo-auth { height: 46px; width: auto; margin: 0 auto 8px; }
+.logo-footer { height: 40px; width: auto; }
+.logo-brand-auth { height: 40px; width: auto; }
+
 .navbar-liens { display: flex; align-items: center; gap: 6px; margin: 0 auto 0 8px; }
 .navbar-liens a, .navlien {
   padding: 8px 13px;
@@ -957,10 +967,10 @@ table.donnees tr:last-child td { border-bottom: none; }
   height: 640px;
   z-index: -1;
   background:
-    radial-gradient(560px 420px at 10% 4%, rgba(36, 228, 187, 0.42), transparent 60%),
-    radial-gradient(620px 460px at 78% -6%, rgba(20, 130, 160, 0.38), transparent 60%),
-    radial-gradient(520px 420px at 52% 40%, rgba(110, 90, 141, 0.20), transparent 58%),
-    radial-gradient(420px 340px at 95% 30%, rgba(147, 205, 221, 0.30), transparent 60%);
+    radial-gradient(560px 420px at 10% 4%, rgba(46, 155, 196, 0.40), transparent 60%),
+    radial-gradient(620px 460px at 78% -6%, rgba(27, 74, 107, 0.28), transparent 60%),
+    radial-gradient(520px 420px at 52% 40%, rgba(46, 155, 196, 0.16), transparent 58%),
+    radial-gradient(420px 340px at 95% 30%, rgba(147, 205, 221, 0.34), transparent 60%);
   filter: blur(8px);
   pointer-events: none;
 }

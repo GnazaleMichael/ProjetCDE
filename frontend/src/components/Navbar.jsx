@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
+import Logo from './Logo'
 
 function initiales(nom) {
   return (
@@ -44,8 +45,7 @@ export default function Navbar({
     <header className="navbar">
       <div className="navbar-inner">
         <Link to={variant === 'app' ? '/app' : '/'} className="marque">
-          <span className="marque-logo">M&amp;D</span>
-          <span className="marque-nom">Metrics &amp; Decisions</span>
+          <Logo variant="compact" className="logo-navbar" />
         </Link>
 
         {variant === 'public' ? (

@@ -10,30 +10,34 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
 
+  ollama:
+    image: ollama/ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
   backend:
     build: ./backend
     environment:
-      # "db" = nom du service ci-dessus : à l'intérieur du réseau Docker,
-      # chaque service est joignable par son nom, pas par localhost
       DATABASE_URL: postgresql+psycopg2://postgres:2006@db:5432/ProjetCDE?client_encoding=utf8
       SECRET_KEY: cle-secrete-dev-a-changer-en-production
-      # Ollama tourne sur Windows (hors Docker) : host.docker.internal
-      # est l'adresse spéciale qui pointe vers la machine hôte
-      OLLAMA_URL: http://host.docker.internal:11434/api/chat
-    ports:
-      - "8000:8000"
+      OLLAMA_URL: http://ollama:11434/api/chat
+      OLLAMA_MODEL: llama3.1
     volumes:
       - storage_data:/code/storage
     depends_on:
       - db
+      - ollama
 
   frontend:
     build: ./frontend
     ports:
-      - "8080:80"
+      - "80:80"
     depends_on:
       - backend
 
 volumes:
   db_data:
   storage_data:
+  ollama_data:

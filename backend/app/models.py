@@ -97,6 +97,9 @@ class Classification(Base):
     resume: Mapped[str] = mapped_column(Text, nullable=True)
     corrige_manuellement: Mapped[bool] = mapped_column(Boolean, default=False)
     est_actuelle: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Durée de l'inférence IA en millisecondes (NULL pour un repli sans appel IA
+    # ou une correction manuelle) — pour mesurer les performances réelles en production
+    duree_ms: Mapped[int] = mapped_column(nullable=True)
     date_classification: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     document: Mapped["Document"] = relationship(back_populates="classifications")

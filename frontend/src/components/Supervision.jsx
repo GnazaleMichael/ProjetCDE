@@ -36,7 +36,7 @@ export default function Supervision({ token }) {
 
   const exporter = async (format) => {
     setErreur(null)
-    const url = new URL(`${API_URL}/metriques/export`)
+    const url = new URL(`${API_URL}/metriques/export`, window.location.origin)
     url.searchParams.set('format', format)
     const reponse = await apiFetch(url, {
       headers: { Authorization: `Bearer ${token}` },
