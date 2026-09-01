@@ -37,6 +37,7 @@ export default function Navbar({
               { id: 'comptes', label: 'Comptes' },
               { id: 'categories', label: 'Catégories' },
               { id: 'supervision', label: 'Supervision' },
+              { id: 'employes', label: 'Employés' },
             ]
           : []),
       ]

@@ -112,17 +112,39 @@ export default function Depot({ token }) {
           />
         </div>
 
-        <label className="mode-auto">
-          <input
-            type="checkbox"
-            checked={modeAuto}
-            onChange={(e) => setModeAuto(e.target.checked)}
-          />
-          <span>
-            <strong>Mode automatique</strong> : si aucune catégorie existante ne correspond,
-            l'IA crée une nouvelle catégorie au lieu de classer en « Autre ».
-          </span>
-        </label>
+        {/* Deux choix explicites : le mode supervisé doit se sélectionner, pas se déduire
+            d'une case laissée vide — sans quoi on active le mode auto en croyant l'inverse. */}
+        <fieldset className="choix-mode">
+          <legend>Mode de classification</legend>
+
+          <label className={modeAuto ? '' : 'actif'}>
+            <input
+              type="radio"
+              name="mode-classification"
+              checked={!modeAuto}
+              onChange={() => setModeAuto(false)}
+            />
+            <span>
+              <strong>Supervisé</strong>
+              <em>L'IA choisit parmi vos catégories existantes, et classe en « Autre »
+                si aucune ne correspond.</em>
+            </span>
+          </label>
+
+          <label className={modeAuto ? 'actif' : ''}>
+            <input
+              type="radio"
+              name="mode-classification"
+              checked={modeAuto}
+              onChange={() => setModeAuto(true)}
+            />
+            <span>
+              <strong>Automatique</strong>
+              <em>Si aucune catégorie existante ne correspond, l'IA en crée une nouvelle
+                au lieu de classer en « Autre ».</em>
+            </span>
+          </label>
+        </fieldset>
 
         {fichiers.length > 0 && (
           <>

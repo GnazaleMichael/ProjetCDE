@@ -6,6 +6,7 @@ import Historique from './Historique'
 import Comptes from './Comptes'
 import CategoriesAdmin from './CategoriesAdmin'
 import Supervision from './Supervision'
+import StatsEmployes from './StatsEmployes'
 import Entreprises from './Entreprises'
 
 const TITRES = {
@@ -14,6 +15,7 @@ const TITRES = {
   comptes: 'Gestion des comptes',
   categories: 'Catégories',
   supervision: 'Supervision',
+  employes: 'Travail par employé',
   entreprises: 'Gestion des entreprises',
 }
 
@@ -46,6 +48,7 @@ export default function AppShell({ token, role, nomComplet, theme, onToggleTheme
         {onglet === 'comptes' && estAdmin && <Comptes token={token} />}
         {onglet === 'categories' && estAdmin && <CategoriesAdmin token={token} />}
         {onglet === 'supervision' && estAdmin && <Supervision token={token} />}
+        {onglet === 'employes' && estAdmin && <StatsEmployes token={token} />}
       </main>
 
       <Footer />

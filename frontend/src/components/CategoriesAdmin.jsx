@@ -3,10 +3,12 @@ import { API_URL, apiFetch } from '../api'
 import { carteCouleurs, couleurDe } from '../couleurs'
 import Dialogue from './Dialogue'
 import Icon from './Icon'
+import { sauvegarderBlob } from '../telechargement'
 
 export default function CategoriesAdmin({ token }) {
   const [categories, setCategories] = useState([])
   const [erreur, setErreur] = useState(null)
+  const [telechargementEnCours, setTelechargementEnCours] = useState(null)
   const [nouvelleCategorie, setNouvelleCategorie] = useState({ nom: '', description: '' })
   const [enEdition, setEnEdition] = useState(null)  // catégorie en cours de modification
   const [brouillon, setBrouillon] = useState({ nom: '', description: '' })
@@ -80,6 +82,25 @@ export default function CategoriesAdmin({ token }) {
     else setErreur('Échec du changement de statut')
   }
 
+  const telechargerCategorie = async (categorie) => {
+    setErreur(null)
+    setTelechargementEnCours(categorie.id_categorie)
+    const url = new URL(`${API_URL}/documents/archive/entreprise`, window.location.origin)
+    url.searchParams.set('categorie', categorie.nom)
+    const reponse = await apiFetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    setTelechargementEnCours(null)
+    if (!reponse.ok) {
+      setErreur(reponse.status === 404
+        ? `Aucun document dans « ${categorie.nom} » à télécharger.`
+        : "Échec du téléchargement de l'archive")
+      return
+    }
+    const blob = await reponse.blob()
+    await sauvegarderBlob(blob, `documents_${categorie.nom}.zip`)
+  }
+
   return (
     <>
       <p className="sous-titre">{nbActives} active(s) sur {categories.length}</p>
@@ -147,6 +168,15 @@ export default function CategoriesAdmin({ token }) {
                   </td>
                   <td>
                     <div className="doc-icones">
+                      <button
+                        type="button"
+                        className="btn-icone"
+                        title="Télécharger les documents de cette catégorie"
+                        disabled={!cat.nb_documents || telechargementEnCours === cat.id_categorie}
+                        onClick={() => telechargerCategorie(cat)}
+                      >
+                        <Icon name="telecharger" size={16} />
+                      </button>
                       <button type="button" className="btn-icone" title="Modifier" onClick={() => ouvrirEdition(cat)}><Icon name="crayon" size={16} /></button>
                       <button
                         type="button"

@@ -613,6 +613,58 @@ def telecharger_archive(
     )
 
 
+@app.get("/documents/archive/entreprise")
+def telecharger_archive_entreprise(
+    categorie: str | None = None,
+    employe_id: uuid.UUID | None = None,
+    admin: Employe = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """Archive zip de tous les documents de l'entreprise (tous employés confondus),
+    filtrable par catégorie et/ou par employé. Réservé aux administrateurs."""
+    requete = (
+        db.query(Document)
+        .join(Employe, Document.employe_id == Employe.id_compte)
+        .filter(Employe.entreprise_id == admin.entreprise_id)
+    )
+    if employe_id:
+        requete = requete.filter(Document.employe_id == employe_id)
+    documents = requete.order_by(Document.date_depot.desc()).all()
+    if categorie:
+        documents = [
+            d for d in documents
+            if (c := _classification_actuelle(d)) and c.categorie.nom == categorie
+        ]
+
+    tampon = io.BytesIO()
+    nb_fichiers = 0
+    noms_utilises: set[str] = set()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as archive:
+        for document in documents:
+            chemin = Path(document.chemin_stockage)
+            if not chemin.exists():
+                continue
+            nom = document.nom_fichier
+            base, ext = Path(nom).stem, Path(nom).suffix
+            compteur = 2
+            while nom in noms_utilises:
+                nom = f"{base} ({compteur}){ext}"
+                compteur += 1
+            noms_utilises.add(nom)
+            archive.write(chemin, arcname=nom)
+            nb_fichiers += 1
+
+    if nb_fichiers == 0:
+        raise HTTPException(status_code=404, detail="Aucun fichier à télécharger pour cette sélection")
+
+    tampon.seek(0)
+    return StreamingResponse(
+        tampon,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="documents.zip"'},
+    )
+
+
 @app.get("/documents/{id_doc}")
 def detail_document(
     id_doc: uuid.UUID,
@@ -934,6 +986,78 @@ def obtenir_metriques(
         "documents_corriges": documents_corriges,
         "taux_precision_global": round(taux_precision, 4) if taux_precision is not None else None,
         "repartition_par_categorie": repartition,
+    }
+
+
+@app.get("/metriques/par-employe")
+def metriques_par_employe(
+    date_debut: datetime | None = None,
+    date_fin: datetime | None = None,
+    admin: Employe = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """Volume déposé, corrections et répartition par catégorie, ventilés par employé —
+    donne à l'administrateur une vision du travail réalisé par chacun."""
+    documents = _documents_periode(db, date_debut, date_fin, admin.entreprise_id)
+
+    par_employe: dict[uuid.UUID, dict] = {}
+    for doc in documents:
+        emp = doc.proprietaire
+        entree = par_employe.setdefault(emp.id_compte, {
+            "id_compte": str(emp.id_compte),
+            "nom": emp.nom,
+            "prenom": emp.prenom,
+            "mail": emp.mail,
+            "role": emp.role,
+            "statut": emp.statut,
+            "volume_total": 0,
+            "documents_corriges": 0,
+            "repartition_par_categorie": {},
+        })
+        entree["volume_total"] += 1
+        if any(c.corrige_manuellement for c in doc.classifications):
+            entree["documents_corriges"] += 1
+        classification = _classification_actuelle(doc)
+        if classification:
+            nom_cat = classification.categorie.nom
+            entree["repartition_par_categorie"][nom_cat] = (
+                entree["repartition_par_categorie"].get(nom_cat, 0) + 1
+            )
+
+    # Inclure aussi les employés n'ayant déposé aucun document sur la période,
+    # pour que l'admin voie l'équipe entière et pas seulement les contributeurs actifs
+    employes_entreprise = (
+        db.query(Employe)
+        .filter(Employe.entreprise_id == admin.entreprise_id, Employe.role != "SUPERADMIN")
+        .all()
+    )
+    for emp in employes_entreprise:
+        par_employe.setdefault(emp.id_compte, {
+            "id_compte": str(emp.id_compte),
+            "nom": emp.nom,
+            "prenom": emp.prenom,
+            "mail": emp.mail,
+            "role": emp.role,
+            "statut": emp.statut,
+            "volume_total": 0,
+            "documents_corriges": 0,
+            "repartition_par_categorie": {},
+        })
+
+    resultats = list(par_employe.values())
+    for e in resultats:
+        e["taux_precision"] = (
+            round((e["volume_total"] - e["documents_corriges"]) / e["volume_total"], 4)
+            if e["volume_total"] else None
+        )
+    resultats.sort(key=lambda e: e["volume_total"], reverse=True)
+
+    return {
+        "periode": {
+            "debut": date_debut.isoformat() if date_debut else None,
+            "fin": date_fin.isoformat() if date_fin else None,
+        },
+        "employes": resultats,
     }
 
 

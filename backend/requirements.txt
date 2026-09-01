@@ -14,3 +14,4 @@ openpyxl
 pytesseract==0.3.13
 pillow==12.3.0
 reportlab==4.2.5
+anthropic==1.0.0

@@ -23,7 +23,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://postgres:2006@db:5432/ProjetCDE?client_encoding=utf8
       SECRET_KEY: cle-secrete-dev-a-changer-en-production
       OLLAMA_URL: http://ollama:11434/api/chat
-      OLLAMA_MODEL: llama3.1
+      OLLAMA_MODEL: gemma3:4b
     volumes:
       - storage_data:/code/storage
     depends_on:

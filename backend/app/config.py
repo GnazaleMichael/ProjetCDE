@@ -7,7 +7,12 @@ load_dotenv()
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY = os.environ["SECRET_KEY"]
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma3")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma3:4b")
+
+# Moteur de classification : "ollama" (local, confidentialite) ou "claude" (API en ligne).
+# Bascule temporaire pour la demonstration ; le mode local reste le defaut.
+MOTEUR_IA = os.environ.get("MOTEUR_IA", "ollama").strip().lower()
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5")
 
 # Envoi d'e-mails (OTP 2FA + liens d'activation). Si SMTP_HOST est vide, la brique
 # e-mail bascule en mode console (le contenu s'affiche dans le terminal du backend).

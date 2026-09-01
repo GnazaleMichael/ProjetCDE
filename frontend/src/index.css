@@ -328,7 +328,7 @@ label {
   box-shadow: var(--ombre);
 }
 .carte-nue { background: transparent; border: none; padding: 0; box-shadow: none; }
-.carte-liste { padding: 16px 20px; }
+.carte-liste { padding: 16px 20px; overflow-x: auto; }
 
 .deux-colonnes {
   display: grid;
@@ -634,12 +634,27 @@ input:focus, select:focus, textarea:focus {
 }
 .groupe-format:first-child .groupe-format-titre { margin-top: 0; }
 
-.mode-auto {
+.choix-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.choix-mode legend {
+  padding: 0 0 9px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--encre-3);
+}
+.choix-mode label {
   display: flex;
   align-items: flex-start;
   gap: 11px;
-  margin-top: 16px;
-  padding: 14px 16px;
+  padding: 13px 16px;
   border: 1px solid var(--filet);
   border-radius: var(--rayon-sm);
   background: var(--surface);
@@ -651,9 +666,15 @@ input:focus, select:focus, textarea:focus {
   cursor: pointer;
   transition: border-color 0.16s ease, background 0.16s ease;
 }
-.mode-auto:hover { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-.mode-auto input { margin-top: 2px; flex-shrink: 0; accent-color: var(--accent); width: 16px; height: 16px; }
-.mode-auto strong { color: var(--encre); }
+.choix-mode label:hover { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+/* Le mode retenu est visible d'un coup d'oeil, sans avoir a inspecter les puces */
+.choix-mode label.actif {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.choix-mode input { margin-top: 2px; flex-shrink: 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.choix-mode strong { display: block; color: var(--encre); font-weight: 600; margin-bottom: 2px; }
+.choix-mode em { font-style: normal; color: var(--encre-3); font-size: 12.5px; line-height: 1.5; }
 
 .doc-fichier { min-width: 0; }
 .doc-nom-ligne { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
